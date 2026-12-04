@@ -1,0 +1,317 @@
+// Hand-written types matching the `rent_crm` Postgres schema (see
+// supabase/migrations). Kept in sync manually for now; once the Supabase
+// management API is reliably reachable again, `generate_typescript_types`
+// can regenerate this file automatically.
+
+export type StaffRole = "super_admin" | "manager" | "telecaller" | "operations" | "accounts";
+export type CustomerType = "owner" | "tenant" | "both";
+export type LeadType = "owner" | "tenant";
+export type LeadStatus =
+  | "New"
+  | "Contacted"
+  | "Interested"
+  | "Follow-up"
+  | "Booking Confirmed"
+  | "Not Interested"
+  | "Not Reachable"
+  | "Converted"
+  | "Closed";
+export type AgreementStatus =
+  | "New Enquiry"
+  | "Customer Contacted"
+  | "Booking Confirmed"
+  | "Documents Pending"
+  | "Documents Verified"
+  | "Draft Prepared"
+  | "Appointment Scheduled"
+  | "Registration In Process"
+  | "Agreement Completed"
+  | "Document Delivered"
+  | "Cancelled";
+export type PartyRole = "owner" | "tenant" | "witness";
+export type DocumentType =
+  | "owner_aadhaar"
+  | "owner_pan"
+  | "tenant_aadhaar"
+  | "tenant_pan"
+  | "property_document"
+  | "supporting_document"
+  | "agreement_draft"
+  | "registered_agreement";
+export type VerificationStatus = "pending" | "verified" | "rejected";
+export type TaskPriority = "low" | "medium" | "high" | "urgent";
+export type TaskStatusT = "open" | "in_progress" | "done" | "cancelled";
+export type PaymentMethod = "cash" | "upi" | "bank_transfer" | "other";
+export type PaymentStatus = "pending" | "partial" | "paid" | "refunded";
+
+export type Profile = {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  role: StaffRole;
+  active: boolean;
+  created_at: string;
+}
+
+export type Customer = {
+  id: string;
+  customer_type: CustomerType;
+  full_name: string;
+  mobile: string;
+  alternate_mobile: string | null;
+  email: string | null;
+  address: string | null;
+  locality: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+}
+
+export type Property = {
+  id: string;
+  owner_id: string | null;
+  property_type: string | null;
+  flat_number: string | null;
+  society_name: string | null;
+  locality: string | null;
+  full_address: string | null;
+  city: string | null;
+  pincode: string | null;
+  monthly_rent: number | null;
+  deposit: number | null;
+  furnishing_status: string | null;
+  property_status: string;
+  created_at: string;
+}
+
+export type Lead = {
+  id: string;
+  customer_id: string | null;
+  property_id: string | null;
+  lead_type: LeadType;
+  source: string | null;
+  status: LeadStatus;
+  assigned_to: string | null;
+  followup_date: string | null;
+  remarks: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type Agreement = {
+  id: string;
+  agreement_number: string | null;
+  property_id: string | null;
+  owner_id: string | null;
+  tenant_id: string | null;
+  agreement_type: string | null;
+  monthly_rent: number | null;
+  security_deposit: number | null;
+  duration_months: number | null;
+  start_date: string | null;
+  end_date: string | null;
+  service_fee: number | null;
+  status: AgreementStatus;
+  assigned_to: string | null;
+  appointment_date: string | null;
+  registration_reference: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AgreementParty = {
+  id: string;
+  agreement_id: string;
+  customer_id: string;
+  party_role: PartyRole;
+}
+
+export type DocumentRow = {
+  id: string;
+  customer_id: string | null;
+  agreement_id: string | null;
+  document_type: DocumentType;
+  storage_path: string;
+  verification_status: VerificationStatus;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export type TaskRow = {
+  id: string;
+  title: string;
+  customer_id: string | null;
+  lead_id: string | null;
+  agreement_id: string | null;
+  assigned_to: string | null;
+  due_date: string | null;
+  priority: TaskPriority;
+  status: TaskStatusT;
+  created_at: string;
+}
+
+export type Payment = {
+  id: string;
+  agreement_id: string | null;
+  customer_id: string | null;
+  amount: number;
+  payment_method: PaymentMethod;
+  transaction_reference: string | null;
+  payment_status: PaymentStatus;
+  payment_date: string;
+  created_at: string;
+}
+
+export type Expense = {
+  id: string;
+  category: string;
+  description: string | null;
+  amount: number;
+  expense_date: string;
+  created_by: string | null;
+}
+
+export type ActivityLog = {
+  id: string;
+  user_id: string | null;
+  entity_type: string;
+  entity_id: string | null;
+  action: string;
+  description: string | null;
+  created_at: string;
+}
+
+export type Setting = {
+  id: string;
+  setting_key: string;
+  setting_value: unknown;
+  updated_at: string;
+}
+
+// Explicit (non-generic) per-table Row/Insert/Update/Relationships shapes for
+// the `rent_crm` schema, matching what Supabase's own `generate_typescript_types`
+// would produce. A generic `TableDef<T>` helper looks tidier but breaks
+// supabase-js's `Schema extends GenericSchema` conditional-type check —
+// every `.from(...)` call silently resolves to `never` — so each table is
+// spelled out in full here instead.
+export type Database = {
+  rent_crm: {
+    Tables: {
+      profiles: {
+        Row: Profile;
+        Insert: Partial<Profile> & Pick<Profile, "id" | "full_name" | "email">;
+        Update: Partial<Profile>;
+        Relationships: [];
+      };
+      customers: {
+        Row: Customer;
+        Insert: Partial<Customer> & Pick<Customer, "full_name" | "mobile">;
+        Update: Partial<Customer>;
+        Relationships: [];
+      };
+      properties: {
+        Row: Property;
+        Insert: Partial<Property>;
+        Update: Partial<Property>;
+        Relationships: [
+          {
+            foreignKeyName: "properties_owner_id_fkey";
+            columns: ["owner_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      leads: {
+        Row: Lead;
+        Insert: Partial<Lead> & Pick<Lead, "lead_type">;
+        Update: Partial<Lead>;
+        Relationships: [
+          {
+            foreignKeyName: "leads_customer_id_fkey";
+            columns: ["customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "leads_property_id_fkey";
+            columns: ["property_id"];
+            isOneToOne: false;
+            referencedRelation: "properties";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      agreements: {
+        Row: Agreement;
+        Insert: Partial<Agreement>;
+        Update: Partial<Agreement>;
+        Relationships: [];
+      };
+      agreement_parties: {
+        Row: AgreementParty;
+        Insert: Partial<AgreementParty> &
+          Pick<AgreementParty, "agreement_id" | "customer_id" | "party_role">;
+        Update: Partial<AgreementParty>;
+        Relationships: [];
+      };
+      documents: {
+        Row: DocumentRow;
+        Insert: Partial<DocumentRow> & Pick<DocumentRow, "document_type" | "storage_path">;
+        Update: Partial<DocumentRow>;
+        Relationships: [];
+      };
+      tasks: {
+        Row: TaskRow;
+        Insert: Partial<TaskRow> & Pick<TaskRow, "title">;
+        Update: Partial<TaskRow>;
+        Relationships: [];
+      };
+      payments: {
+        Row: Payment;
+        Insert: Partial<Payment> & Pick<Payment, "amount">;
+        Update: Partial<Payment>;
+        Relationships: [];
+      };
+      expenses: {
+        Row: Expense;
+        Insert: Partial<Expense> & Pick<Expense, "category" | "amount">;
+        Update: Partial<Expense>;
+        Relationships: [];
+      };
+      activity_logs: {
+        Row: ActivityLog;
+        Insert: Partial<ActivityLog> & Pick<ActivityLog, "entity_type" | "action">;
+        Update: Partial<ActivityLog>;
+        Relationships: [];
+      };
+      settings: {
+        Row: Setting;
+        Insert: Partial<Setting> & Pick<Setting, "setting_key">;
+        Update: Partial<Setting>;
+        Relationships: [];
+      };
+    };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: {
+      staff_role: StaffRole;
+      customer_type: CustomerType;
+      lead_type: LeadType;
+      lead_status: LeadStatus;
+      agreement_status: AgreementStatus;
+      party_role: PartyRole;
+      document_type: DocumentType;
+      verification_status: VerificationStatus;
+      task_priority: TaskPriority;
+      task_status: TaskStatusT;
+      payment_method: PaymentMethod;
+      payment_status: PaymentStatus;
+    };
+  };
+}
