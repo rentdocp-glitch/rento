@@ -1,7 +1,7 @@
 {
-  "name": "Doorstep Rent Agreement CRM",
-  "short_name": "Rent CRM",
-  "description": "Internal CRM for Doorstep Rent Agreement Service, Pune",
+  "name": "Rento",
+  "short_name": "Rento",
+  "description": "Internal CRM for Online Rent Agreement Service, Pune",
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#f8fafc",
