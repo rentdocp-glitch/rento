@@ -251,14 +251,51 @@ export type Database = {
         Row: Agreement;
         Insert: Partial<Agreement>;
         Update: Partial<Agreement>;
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "agreements_property_id_fkey";
+            columns: ["property_id"];
+            isOneToOne: false;
+            referencedRelation: "properties";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "agreements_owner_id_fkey";
+            columns: ["owner_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "agreements_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       agreement_parties: {
         Row: AgreementParty;
         Insert: Partial<AgreementParty> &
           Pick<AgreementParty, "agreement_id" | "customer_id" | "party_role">;
         Update: Partial<AgreementParty>;
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "agreement_parties_agreement_id_fkey";
+            columns: ["agreement_id"];
+            isOneToOne: false;
+            referencedRelation: "agreements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "agreement_parties_customer_id_fkey";
+            columns: ["customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       documents: {
         Row: DocumentRow;
@@ -270,13 +307,36 @@ export type Database = {
         Row: TaskRow;
         Insert: Partial<TaskRow> & Pick<TaskRow, "title">;
         Update: Partial<TaskRow>;
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "tasks_assigned_to_fkey";
+            columns: ["assigned_to"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       payments: {
         Row: Payment;
         Insert: Partial<Payment> & Pick<Payment, "amount">;
         Update: Partial<Payment>;
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "payments_agreement_id_fkey";
+            columns: ["agreement_id"];
+            isOneToOne: false;
+            referencedRelation: "agreements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "payments_customer_id_fkey";
+            columns: ["customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       expenses: {
         Row: Expense;

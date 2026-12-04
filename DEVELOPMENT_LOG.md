@@ -77,12 +77,8 @@ Verified after each change: `npx tsc --noEmit`, `npx eslint src`, and a full
 - Agreements module (the 10-stage registration workflow, appointment
   scheduling, registration reference tracking)
 - Documents/KYC module + Supabase Storage private buckets + signed URLs
-- Payments/Expenses module (accounts-role UI)
-- Tasks module UI (schema + RLS exist; dashboard reads from it, but there's
-  no page to create/manage tasks yet)
-- Staff module (role management UI — right now, staff rows are inserted
-  directly via SQL; see README "Creating the first Super Admin")
 - Reports (12 report types from the spec)
+- Documents/KYC module + Supabase Storage private buckets + signed URLs
 - App icons for the PWA manifest (`public/icons/icon-192.png`,
   `icon-512.png` — manifest.json references them but the files don't exist
   yet; need the business logo)
@@ -90,3 +86,90 @@ Verified after each change: `npx tsc --noEmit`, `npx eslint src`, and a full
 - Deployment to Vercel (blocked on the GitHub repo; Vercel project itself
   not yet created either)
 - Data migration from Google Sheets into `rent_crm.*` tables
+
+## 2026-12-04 (session 2) — Local environment + four more modules
+
+### Local Windows environment set up
+- Connected the user's Windows machine folder
+  (`C:\Users\Ashok\OneDrive\Desktop\Rent Agreemnet CRM`) via Remote Control.
+- Upgraded Node.js on that machine from v19.8.1 (EOL, below Next 16's
+  minimum) to v26.14.0 LTS.
+- Transferred the full source tree there (tarball → extract), ran
+  `npm install` (hit PowerShell's default script-execution policy blocking
+  npm's `.ps1` shim — fixed with
+  `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`),
+  confirmed `npm run dev` boots cleanly on `localhost:3000`.
+- Claude Code's VS Code extension (v2.1.336) was already installed there;
+  the `claude` CLI is not, but isn't required since the extension works
+  independently.
+
+### Modules built this session
+- **Agreements (`/agreements`):** list with owner/tenant/property joins,
+  expiring-in-30-days badge, add dialog (pick an existing property with an
+  owner already set; tenant is found-or-created by mobile, same pattern as
+  Leads/Properties), auto-generated `agreement_number` (`DRA-<year>-<seq>`),
+  `end_date` computed from `start_date` + `duration_months`, writes both the
+  denormalized `owner_id`/`tenant_id` columns and matching
+  `agreement_parties` rows (for future multi-party support), inline status
+  dropdown (11-stage workflow).
+- **Tasks (`/tasks`):** list sorted by due date, add dialog (title, due
+  date, priority, optional assignee from active staff — defaults to the
+  creator), inline status dropdown (open/in_progress/done/cancelled).
+- **Staff (`/staff`):** restricted to super_admin/manager. Add Staff creates
+  a real Supabase Auth user via the admin client
+  (`auth.admin.createUser`, `email_confirm: true`) plus the matching
+  `profiles` row in one action, and shows the generated temporary password
+  once (copy button) so the admin can send it over WhatsApp — no SMTP/email
+  sending required. Inline role and active/inactive dropdowns for existing
+  staff.
+- **Payments & Expenses (`/payments`):** restricted to
+  super_admin/manager/accounts. Two-tab page (Payments / Expenses) with
+  running totals (collected vs. expenses) at the top. Payment form picks an
+  agreement (tenant auto-derived from the agreement). Expense form is a
+  flat category/amount/date/description entry.
+
+### Another supabase-js type gotcha found (and fixed)
+Building the Agreements list query (which embeds two different aliased
+`customers` relations — `owner:customers!agreements_owner_id_fkey(...)` and
+`tenant:customers!agreements_tenant_id_fkey(...)` — plus a `properties`
+embed) initially resolved to `GenericStringError` everywhere, same
+unhelpful symptom as the earlier `never`-row bug. Root cause this time was
+different and much simpler: the `.select(...)` string was built with `+`
+string concatenation across multiple lines. That turns the argument from a
+string **literal** type into a plain widened `string`, and supabase-js's
+select-string parser needs a literal to statically infer embedded relation
+shapes — lose the literal, inference silently gives up. Fix: write the
+whole `.select(...)` argument as one single string (template literal is
+fine; concatenation is not). Added FK `Relationships` entries for
+`agreements` (→ properties, → customers ×2 for owner/tenant),
+`agreement_parties`, `payments` (→ agreements, → customers) and `tasks`
+(→ profiles for `assigned_to`) to `database.ts` to support these embeds.
+
+### Not yet built (per the master spec) — unchanged from above except:
+Agreements, Tasks, Staff, and Payments/Expenses are now done. Still
+pending: Documents/KYC + Storage, Reports, PWA icons, automated tests,
+Vercel deployment, GitHub push (repo still needs to be created — see
+"blockers" below), and the CSV/Excel bulk-import wizard for the ~3,300
+existing leads/customers in Google Sheets.
+
+### Known blockers (owner-only, not something this session can resolve)
+- **GitHub repo**: `rentdocp-glitch/rent-agreement-crm` still doesn't exist
+  on GitHub — only the owner can create it (an MCP credential can attach an
+  existing repo, not create a new one). Once created, the local commits are
+  ready to push.
+- **Supabase project access**: the Supabase MCP connector's authorized
+  organization has moved around across this session (`doorsteprentagreement`
+  → `Easy Deals Pune` → back) depending on which org the user picks during
+  each OAuth re-authorization. The `rent_crm` schema with all 12 tables +
+  RLS was built earlier against project `waxmsqwuchsijmssqscu`, but that
+  project ref is not visible under either org as currently authorized —
+  only `CRM Rentdoc` (under `doorsteprentagreement`, paused/INACTIVE) and
+  `EasyDeals` / `QueueUp Salons` (under `Easy Deals Pune`) are. The user
+  confirmed `doorsteprentagreement` is the correct business org going
+  forward. `CRM Rentdoc` needs to be restored (Supabase free tier allows 2
+  active projects account-wide; currently only `EasyDeals` is active, so
+  restoring should succeed once the connector is re-pointed at
+  `doorsteprentagreement`). Until that's done and `.env.local` is wired up
+  with real project keys, the app runs locally but every Supabase call will
+  fail — this does not block building more UI, only testing against real
+  data.
