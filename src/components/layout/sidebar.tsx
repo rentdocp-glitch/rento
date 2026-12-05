@@ -60,8 +60,8 @@ export function Sidebar({
   return (
     <aside className="flex h-screen w-60 shrink-0 flex-col border-r border-gray-200 bg-white">
       <div className="border-b border-gray-200 px-4 py-4">
-        <p className="text-sm font-semibold leading-tight">Doorstep Rent</p>
-        <p className="text-xs text-gray-500">Agreement CRM</p>
+        <p className="text-sm font-semibold leading-tight">Rento</p>
+        <p className="text-xs text-gray-500">Online Rent Agreement Service</p>
       </div>
       <nav className="flex-1 overflow-y-auto px-2 py-3">
         {NAV.filter((item) => !item.roles || item.roles.includes(role)).map((item) => {

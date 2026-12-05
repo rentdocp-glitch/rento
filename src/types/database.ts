@@ -301,7 +301,29 @@ export type Database = {
         Row: DocumentRow;
         Insert: Partial<DocumentRow> & Pick<DocumentRow, "document_type" | "storage_path">;
         Update: Partial<DocumentRow>;
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "documents_customer_id_fkey";
+            columns: ["customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "documents_agreement_id_fkey";
+            columns: ["agreement_id"];
+            isOneToOne: false;
+            referencedRelation: "agreements";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "documents_uploaded_by_fkey";
+            columns: ["uploaded_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       tasks: {
         Row: TaskRow;
