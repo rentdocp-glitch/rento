@@ -100,7 +100,7 @@ export function StaffFormDialog() {
           </div>
         ) : (
           <form action={handleSubmit} className="flex flex-col gap-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="col-span-2 flex flex-col gap-1.5">
                 <Label htmlFor="full_name">Full Name *</Label>
                 <Input id="full_name" name="full_name" required />
