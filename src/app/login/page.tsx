@@ -16,8 +16,8 @@ export default function LoginPage() {
     <div className="flex min-h-screen w-full items-center justify-center bg-slate-50 px-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="text-center">
-          <CardTitle className="text-xl">Doorstep Rent Agreement CRM</CardTitle>
-          <CardDescription>Staff login — Pune</CardDescription>
+          <CardTitle className="text-xl">RENTO CRM</CardTitle>
+          <CardDescription>Smart Rent Agreement Management — Staff login, Pune</CardDescription>
         </CardHeader>
         <CardContent>
           <form action={formAction} className="flex flex-col gap-4">

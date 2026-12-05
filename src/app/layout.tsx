@@ -4,8 +4,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { PwaRegister } from "@/components/pwa-register";
 
 export const metadata: Metadata = {
-  title: "Rento",
-  description: "Internal CRM for Online Rent Agreement Service, Pune",
+  title: "RENTO CRM",
+  description: "RENTO CRM — Smart Rent Agreement Management for Online Rent Agreement Service, Pune",
   manifest: "/manifest.json",
 };
 

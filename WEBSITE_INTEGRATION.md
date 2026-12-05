@@ -1,4 +1,4 @@
-# Website Integration Guide — doorsteprentagreement.online → Arko Rento CRM
+# Website Integration Guide — doorsteprentagreement.online → RENTO CRM
 
 ## Current state of the live website (verified by inspecting the live page, 2026-12-04)
 

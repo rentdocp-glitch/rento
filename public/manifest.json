@@ -1,7 +1,7 @@
 {
-  "name": "Rento",
-  "short_name": "Rento",
-  "description": "Internal CRM for Online Rent Agreement Service, Pune",
+  "name": "RENTO CRM",
+  "short_name": "RENTO CRM",
+  "description": "RENTO CRM — Smart Rent Agreement Management for Online Rent Agreement Service, Pune",
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#f8fafc",
