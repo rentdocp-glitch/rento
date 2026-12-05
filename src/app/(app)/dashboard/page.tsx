@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDateDMY, formatINR } from "@/lib/utils";
 import Link from "next/link";
+import { DashboardRefresher } from "@/components/dashboard/dashboard-refresher";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,7 @@ export default async function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <DashboardRefresher />
       <div>
         <h1 className="text-xl font-semibold">Dashboard</h1>
         <p className="text-sm text-gray-500">Live snapshot of your business, right now.</p>
