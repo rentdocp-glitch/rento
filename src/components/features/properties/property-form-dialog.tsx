@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createPropertyAction } from "@/app/properties/actions";
+import { createPropertyAction } from "@/app/(app)/properties/actions";
 import { Plus } from "lucide-react";
 
 export function PropertyFormDialog() {

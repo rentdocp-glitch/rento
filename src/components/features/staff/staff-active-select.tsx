@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { toggleStaffActiveAction } from "@/app/staff/actions";
+import { toggleStaffActiveAction } from "@/app/(app)/staff/actions";
 
 export function StaffActiveSelect({ staffId, active }: { staffId: string; active: boolean }) {
   const router = useRouter();

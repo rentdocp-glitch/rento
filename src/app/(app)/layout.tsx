@@ -44,9 +44,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden">
+    <div className="flex h-screen w-full flex-col overflow-hidden md:flex-row">
       <Sidebar role={profile.role} fullName={profile.full_name} />
-      <main className="flex-1 overflow-y-auto bg-slate-50 p-6">{children}</main>
+      <main className="flex-1 overflow-y-auto bg-slate-50 p-4 md:p-6">{children}</main>
     </div>
   );
 }

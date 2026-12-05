@@ -21,7 +21,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { createTaskAction } from "@/app/tasks/actions";
+import { createTaskAction } from "@/app/(app)/tasks/actions";
 import { Plus } from "lucide-react";
 
 export interface StaffOption {

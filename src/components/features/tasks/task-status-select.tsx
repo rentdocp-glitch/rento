@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { updateTaskStatusAction } from "@/app/tasks/actions";
+import { updateTaskStatusAction } from "@/app/(app)/tasks/actions";
 import type { TaskStatusT } from "@/types/database";
 import { TASK_STATUSES } from "@/lib/validation/task";
 

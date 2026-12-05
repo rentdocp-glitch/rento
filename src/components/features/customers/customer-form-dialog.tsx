@@ -21,7 +21,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { createCustomerAction } from "@/app/customers/actions";
+import { createCustomerAction } from "@/app/(app)/customers/actions";
 import { Plus } from "lucide-react";
 
 export function CustomerFormDialog() {

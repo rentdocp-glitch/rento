@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { updateStaffRoleAction } from "@/app/staff/actions";
+import { updateStaffRoleAction } from "@/app/(app)/staff/actions";
 import type { StaffRole } from "@/types/database";
 import { STAFF_ROLES } from "@/lib/validation/staff";
 

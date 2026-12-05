@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { updateAgreementStatusAction } from "@/app/agreements/actions";
+import { updateAgreementStatusAction } from "@/app/(app)/agreements/actions";
 import type { AgreementStatus } from "@/types/database";
 import { AGREEMENT_STATUSES } from "@/lib/validation/agreement";
 

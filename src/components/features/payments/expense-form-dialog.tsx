@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createExpenseAction } from "@/app/payments/actions";
+import { createExpenseAction } from "@/app/(app)/payments/actions";
 import { Plus } from "lucide-react";
 
 export function ExpenseFormDialog() {

@@ -21,7 +21,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { createAgreementAction } from "@/app/agreements/actions";
+import { createAgreementAction } from "@/app/(app)/agreements/actions";
 import { Plus } from "lucide-react";
 
 export interface PropertyOption {

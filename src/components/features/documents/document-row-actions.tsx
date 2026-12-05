@@ -16,7 +16,7 @@ import {
   deleteDocumentAction,
   getSignedDocumentUrlAction,
   updateVerificationAction,
-} from "@/app/documents/actions";
+} from "@/app/(app)/documents/actions";
 import type { VerificationStatus } from "@/types/database";
 import { Eye, Trash2 } from "lucide-react";
 

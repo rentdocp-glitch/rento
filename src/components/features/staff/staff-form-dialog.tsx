@@ -21,7 +21,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { createStaffAction } from "@/app/staff/actions";
+import { createStaffAction } from "@/app/(app)/staff/actions";
 import { Plus, Copy } from "lucide-react";
 
 export function StaffFormDialog() {

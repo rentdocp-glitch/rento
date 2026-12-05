@@ -21,7 +21,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { createLeadAction } from "@/app/leads/actions";
+import { createLeadAction } from "@/app/(app)/leads/actions";
 import { Plus } from "lucide-react";
 
 export function LeadFormDialog() {

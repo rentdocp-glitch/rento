@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { updateLeadStatusAction } from "@/app/leads/actions";
+import { updateLeadStatusAction } from "@/app/(app)/leads/actions";
 import type { LeadStatus } from "@/types/database";
 
 const STATUSES: LeadStatus[] = [

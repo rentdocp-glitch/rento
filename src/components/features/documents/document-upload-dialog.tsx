@@ -20,7 +20,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { uploadDocumentAction } from "@/app/documents/actions";
+import { uploadDocumentAction } from "@/app/(app)/documents/actions";
 import { DOCUMENT_TYPES, DOCUMENT_TYPE_LABELS } from "@/lib/validation/document";
 import { Upload } from "lucide-react";
 
