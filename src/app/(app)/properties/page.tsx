@@ -9,7 +9,7 @@ import {
   TableHead,
   TableCell,
 } from "@/components/ui/table";
-import { PropertyFormDialog } from "@/components/features/properties/property-form-dialog";
+import { PropertyFormDialog, type ExistingProperty } from "@/components/features/properties/property-form-dialog";
 import { Input } from "@/components/ui/input";
 import { formatINR } from "@/lib/utils";
 
@@ -26,7 +26,7 @@ export default async function PropertiesPage({
   let query = supabase
     .from("properties")
     .select(
-      "id, society_name, flat_number, locality, property_type, monthly_rent, property_status, customers(full_name, mobile)"
+      "id, society_name, flat_number, locality, property_type, monthly_rent, deposit, full_address, city, pincode, furnishing_status, property_status, customers(full_name, mobile)"
     )
     .order("created_at", { ascending: false })
     .limit(100);
@@ -62,35 +62,56 @@ export default async function PropertiesPage({
                 <TableHead>Owner</TableHead>
                 <TableHead>Rent</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(properties || []).map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell>
-                    <p className="font-medium">{p.society_name}</p>
-                    <p className="text-xs text-gray-500">
-                      {p.flat_number ? `Flat ${p.flat_number}` : ""} {p.property_type || ""}
-                    </p>
-                  </TableCell>
-                  <TableCell>{p.locality}</TableCell>
-                  <TableCell>
-                    {p.customers?.full_name || "—"}
-                    {p.customers?.mobile ? (
-                      <span className="block text-xs text-gray-500">{p.customers.mobile}</span>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>{formatINR(p.monthly_rent)}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary" className="capitalize">
-                      {p.property_status}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {(properties || []).map((p) => {
+                const existing: ExistingProperty = {
+                  id: p.id,
+                  society_name: p.society_name,
+                  flat_number: p.flat_number,
+                  locality: p.locality,
+                  property_type: p.property_type,
+                  monthly_rent: p.monthly_rent,
+                  deposit: p.deposit,
+                  full_address: p.full_address,
+                  city: p.city,
+                  pincode: p.pincode,
+                  furnishing_status: p.furnishing_status,
+                  property_status: p.property_status,
+                  ownerMobile: p.customers?.mobile || "",
+                };
+                return (
+                  <TableRow key={p.id}>
+                    <TableCell>
+                      <p className="font-medium">{p.society_name}</p>
+                      <p className="text-xs text-gray-500">
+                        {p.flat_number ? `Flat ${p.flat_number}` : ""} {p.property_type || ""}
+                      </p>
+                    </TableCell>
+                    <TableCell>{p.locality}</TableCell>
+                    <TableCell>
+                      {p.customers?.full_name || "—"}
+                      {p.customers?.mobile ? (
+                        <span className="block text-xs text-gray-500">{p.customers.mobile}</span>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>{formatINR(p.monthly_rent)}</TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className="capitalize">
+                        {p.property_status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <PropertyFormDialog property={existing} />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
               {(!properties || properties.length === 0) && !error && (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-8 text-center text-sm text-gray-500">
+                  <TableCell colSpan={6} className="py-8 text-center text-sm text-gray-500">
                     Koi property nahi mili.
                   </TableCell>
                 </TableRow>

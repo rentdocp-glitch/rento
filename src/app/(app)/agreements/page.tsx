@@ -12,6 +12,7 @@ import {
 import { AgreementFormDialog, type PropertyOption } from "@/components/features/agreements/agreement-form-dialog";
 import { AgreementStatusSelect } from "@/components/features/agreements/agreement-status-select";
 import { formatDateDMY, formatINR } from "@/lib/utils";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +82,11 @@ export default async function AgreementsPage() {
                   : "—";
                 return (
                   <TableRow key={a.id}>
-                    <TableCell className="font-medium">{a.agreement_number || "—"}</TableCell>
+                    <TableCell className="font-medium">
+                      <Link href={`/agreements/${a.id}`} className="hover:underline">
+                        {a.agreement_number || "View"}
+                      </Link>
+                    </TableCell>
                     <TableCell className="max-w-56 truncate" title={propLabel}>
                       {propLabel}
                     </TableCell>

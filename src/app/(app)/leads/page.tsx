@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/table";
 import { LeadFormDialog } from "@/components/features/leads/lead-form-dialog";
 import { LeadStatusSelect } from "@/components/features/leads/lead-status-select";
+import { LeadAssignSelect } from "@/components/features/leads/lead-assign-select";
 import { formatDateDMY } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,9 @@ export default async function LeadsPage({
 
   let query = supabase
     .from("leads")
-    .select("id, lead_type, status, source, followup_date, created_at, customers(full_name, mobile)")
+    .select(
+      "id, lead_type, status, source, followup_date, assigned_to, created_at, customers(full_name, mobile)"
+    )
     .order("created_at", { ascending: false })
     .limit(150);
 
@@ -34,7 +37,11 @@ export default async function LeadsPage({
     query = query.lte("followup_date", today).not("status", "in", "(Converted,Closed,Not Interested)");
   }
 
-  const { data: leads, error } = await query;
+  const [{ data: leads, error }, { data: staffRows }] = await Promise.all([
+    query,
+    supabase.from("profiles").select("id, full_name").eq("active", true).order("full_name"),
+  ]);
+  const staff = staffRows || [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -57,6 +64,7 @@ export default async function LeadsPage({
                 <TableHead>Type</TableHead>
                 <TableHead>Source</TableHead>
                 <TableHead>Follow-up</TableHead>
+                <TableHead>Assigned To</TableHead>
                 <TableHead>Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -73,13 +81,16 @@ export default async function LeadsPage({
                   <TableCell>{lead.source || "—"}</TableCell>
                   <TableCell>{formatDateDMY(lead.followup_date)}</TableCell>
                   <TableCell>
+                    <LeadAssignSelect leadId={lead.id} assignedTo={lead.assigned_to} staff={staff} />
+                  </TableCell>
+                  <TableCell>
                     <LeadStatusSelect leadId={lead.id} status={lead.status} />
                   </TableCell>
                 </TableRow>
               ))}
               {(!leads || leads.length === 0) && !error && (
                 <TableRow>
-                  <TableCell colSpan={6} className="py-8 text-center text-sm text-gray-500">
+                  <TableCell colSpan={7} className="py-8 text-center text-sm text-gray-500">
                     Koi lead nahi mila.
                   </TableCell>
                 </TableRow>

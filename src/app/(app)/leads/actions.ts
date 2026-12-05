@@ -70,3 +70,14 @@ export async function updateLeadStatusAction(leadId: string, status: LeadStatus)
   revalidatePath("/dashboard");
   return { success: true };
 }
+
+export async function updateLeadAssignmentAction(leadId: string, staffId: string | null) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("leads")
+    .update({ assigned_to: staffId })
+    .eq("id", leadId);
+  if (error) return { error: error.message };
+  revalidatePath("/leads");
+  return { success: true };
+}

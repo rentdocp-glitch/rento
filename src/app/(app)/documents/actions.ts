@@ -74,6 +74,19 @@ export async function updateVerificationAction(
   status: VerificationStatus
 ): Promise<ActionResult> {
   const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: me } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user?.id || "")
+    .maybeSingle();
+  if (!me || !["super_admin", "manager"].includes(me.role)) {
+    return { error: "Verification status change karne ki permission nahi hai." };
+  }
+
   const { error } = await supabase.from("documents").update({ verification_status: status }).eq("id", id);
 
   if (error) {
@@ -86,6 +99,22 @@ export async function updateVerificationAction(
 
 export async function deleteDocumentAction(id: string, storagePath: string): Promise<ActionResult> {
   const supabase = await createClient();
+
+  // The UI only shows the delete button to super_admin/manager, but that's
+  // just hiding a button — anyone could still call this server action
+  // directly. Enforce the same restriction here, server-side, since the
+  // database RLS policy for `documents` allows ALL active staff to delete.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: me } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user?.id || "")
+    .maybeSingle();
+  if (!me || !["super_admin", "manager"].includes(me.role)) {
+    return { error: "Document delete karne ki permission nahi hai." };
+  }
 
   const { error: storageError } = await supabase.storage.from(BUCKET).remove([storagePath]);
   if (storageError) {
