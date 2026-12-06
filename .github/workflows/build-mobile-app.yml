@@ -9,6 +9,9 @@ on:
       - '.github/workflows/build-mobile-app.yml'
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -44,3 +47,14 @@ jobs:
           name: rento-crm-native-unsigned
           path: mobile-app/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
+
+      - name: Publish APK as a GitHub Release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "native-build-${{ github.run_id }}" \
+            "build/app/outputs/flutter-apk/app-release.apk" \
+            --repo "${{ github.repository }}" \
+            --title "Native app build ${{ github.run_id }}" \
+            --notes "Automated unsigned build for local signing." \
+            --target "${{ github.sha }}"
