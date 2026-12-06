@@ -3935,7 +3935,6 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
   List<int> _invalidRows = [];
   List<int> _duplicateRows = [];
   List<int> _validNewRows = [];
-  Set<String> _existingPhones = {};
 
   List<String> _splitLine(String line) {
     final delim = line.contains('\t') ? '\t' : ',';
@@ -3989,7 +3988,6 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
         }
       }
       setState(() {
-        _existingPhones = existingSet;
         _invalidRows = invalid;
         _duplicateRows = dup;
         _validNewRows = validNew;
