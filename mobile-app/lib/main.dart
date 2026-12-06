@@ -1473,7 +1473,11 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
       // Embeds the linked tenant's name/mobile (read-only join, no schema
       // change) — the tenant is who the WhatsApp button messages for an
       // agreement (renewal reminders, document requests, etc).
-      final data = await crm.from('agreements').select('*, tenant:tenant_id(full_name, mobile)').order('created_at', ascending: false).limit(300);
+      final data = await crm
+          .from('agreements')
+          .select('*, tenant:tenant_id(full_name, mobile), owner:owner_id(full_name, mobile), property:property_id(locality, full_address)')
+          .order('created_at', ascending: false)
+          .limit(300);
       setState(() {
         _rows = List<Map<String, dynamic>>.from(data);
         _loading = false;
@@ -1489,7 +1493,15 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
     final rent = TextEditingController(text: existing?['monthly_rent']?.toString() ?? '');
     final deposit = TextEditingController(text: existing?['security_deposit']?.toString() ?? '');
     final duration = TextEditingController(text: existing?['duration_months']?.toString() ?? '11');
+    final propertyLocality = TextEditingController(text: (existing?['property'] as Map?)?['locality']?.toString() ?? '');
+    final propertyAddress = TextEditingController(text: (existing?['property'] as Map?)?['full_address']?.toString() ?? '');
     DateTime? startDate = existing?['start_date'] != null ? DateTime.tryParse(existing!['start_date'].toString()) : null;
+    Map<String, dynamic>? selectedOwner = existing?['owner'] is Map
+        ? {'id': existing!['owner_id'], ...(existing['owner'] as Map)}
+        : null;
+    Map<String, dynamic>? selectedTenant = existing?['tenant'] is Map
+        ? {'id': existing!['tenant_id'], ...(existing['tenant'] as Map)}
+        : null;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -1503,6 +1515,28 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
               children: [
                 Text(existing == null ? 'Add Agreement' : 'Edit Agreement', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.home_outlined, size: 16),
+                  label: Text(selectedOwner == null ? 'Select Owner' : 'Owner: ${selectedOwner!['full_name'] ?? ''}'),
+                  onPressed: () async {
+                    final picked = await _pickCustomerSheet(ctx, roleLabel: 'Owner', customerType: 'owner');
+                    if (picked != null) setSheet(() => selectedOwner = picked);
+                  },
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.person_outline, size: 16),
+                  label: Text(selectedTenant == null ? 'Select Tenant' : 'Tenant: ${selectedTenant!['full_name'] ?? ''}'),
+                  onPressed: () async {
+                    final picked = await _pickCustomerSheet(ctx, roleLabel: 'Tenant', customerType: 'tenant');
+                    if (picked != null) setSheet(() => selectedTenant = picked);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: propertyLocality, decoration: const InputDecoration(labelText: 'Property locality', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: propertyAddress, decoration: const InputDecoration(labelText: 'Property address / flat details', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
                 TextField(controller: number, decoration: const InputDecoration(labelText: 'Agreement number', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 TextField(controller: rent, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monthly rent', border: OutlineInputBorder())),
@@ -1543,18 +1577,39 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
       ),
     );
     if (ok == true) {
-      final months = int.tryParse(duration.text.trim()) ?? 11;
-      final endDate = startDate != null ? computeAgreementEndDate(startDate!, months) : null;
-      final payload = {
-        'agreement_number': number.text.trim().isEmpty ? null : number.text.trim(),
-        'monthly_rent': double.tryParse(rent.text.trim()),
-        'security_deposit': double.tryParse(deposit.text.trim()),
-        'duration_months': months,
-        'start_date': startDate?.toIso8601String().substring(0, 10),
-        'end_date': endDate?.toIso8601String().substring(0, 10),
-      };
       _submitting = true;
       try {
+        final months = int.tryParse(duration.text.trim()) ?? 11;
+        final endDate = startDate != null ? computeAgreementEndDate(startDate!, months) : null;
+
+        String? propertyId = existing?['property_id']?.toString();
+        final locality = propertyLocality.text.trim();
+        final address = propertyAddress.text.trim();
+        if (locality.isNotEmpty || address.isNotEmpty) {
+          final propertyPayload = {
+            if (selectedOwner != null) 'owner_id': selectedOwner!['id'],
+            'locality': locality.isEmpty ? null : locality,
+            'full_address': address.isEmpty ? null : address,
+          };
+          if (propertyId == null) {
+            final created = await crm.from('properties').insert(propertyPayload).select('id').single();
+            propertyId = created['id'].toString();
+          } else {
+            await crm.from('properties').update(propertyPayload).eq('id', propertyId);
+          }
+        }
+
+        final payload = {
+          'agreement_number': number.text.trim().isEmpty ? null : number.text.trim(),
+          'monthly_rent': double.tryParse(rent.text.trim()),
+          'security_deposit': double.tryParse(deposit.text.trim()),
+          'duration_months': months,
+          'start_date': startDate?.toIso8601String().substring(0, 10),
+          'end_date': endDate?.toIso8601String().substring(0, 10),
+          'owner_id': selectedOwner?['id'],
+          'tenant_id': selectedTenant?['id'],
+          'property_id': propertyId,
+        };
         if (existing == null) {
           await crm.from('agreements').insert({...payload, 'status': 'New Enquiry'});
         } else {
@@ -1642,10 +1697,18 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                               final rent = (a['monthly_rent'] as num?)?.toDouble() ?? 0;
                               final chip = _expiryChip(a);
                               final tenant = a['tenant'] as Map<String, dynamic>?;
+                              final owner = a['owner'] as Map<String, dynamic>?;
+                              final property = a['property'] as Map<String, dynamic>?;
+                              final subtitleParts = [
+                                if (tenant?['full_name'] != null) 'Tenant: ${tenant!['full_name']}',
+                                if (owner?['full_name'] != null) 'Owner: ${owner!['full_name']}',
+                                if (property?['locality'] != null) property!['locality'].toString(),
+                                if (rent > 0) '${currency.format(rent)}/month',
+                              ];
                               return ListRowCard(
                                 leading: InitialAvatar(text: a['agreement_number']?.toString() ?? 'A', color: brandBlue),
                                 title: a['agreement_number']?.toString() ?? 'Agreement',
-                                subtitle: rent > 0 ? '${currency.format(rent)}/month' : null,
+                                subtitle: subtitleParts.isEmpty ? null : subtitleParts.join(' · '),
                                 onTap: () => _agreementSheet(existing: a),
                                 trailingTop: GestureDetector(onTap: () => _changeStatus(a), child: StatusPill(a['status']?.toString() ?? '')),
                                 trailingBottom: Row(
@@ -1669,6 +1732,125 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
             ),
     );
   }
+}
+
+Future<Map<String, dynamic>?> _addCustomerDialog(BuildContext context, String customerType) async {
+  final name = TextEditingController();
+  final mobile = TextEditingController();
+  final locality = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Add New ${customerType == 'owner' ? 'Owner' : 'Tenant'}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name')),
+          const SizedBox(height: 8),
+          TextField(controller: mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile')),
+          const SizedBox(height: 8),
+          TextField(controller: locality, decoration: const InputDecoration(labelText: 'Locality (optional)')),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
+      ],
+    ),
+  );
+  if (ok != true || name.text.trim().isEmpty || mobile.text.trim().isEmpty) return null;
+  final created = await crm.from('customers').insert({
+    'full_name': name.text.trim(),
+    'mobile': mobile.text.trim(),
+    'locality': locality.text.trim().isEmpty ? null : locality.text.trim(),
+    'customer_type': customerType,
+  }).select().single();
+  return created;
+}
+
+Future<Map<String, dynamic>?> _pickCustomerSheet(BuildContext context, {required String roleLabel, required String customerType}) async {
+  List<Map<String, dynamic>> results = [];
+  bool loading = true;
+  bool loaded = false;
+
+  return showModalBottomSheet<Map<String, dynamic>>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheet) {
+        Future<void> doSearch(String q) async {
+          setSheet(() => loading = true);
+          try {
+            var builder = crm.from('customers').select('id, full_name, mobile, locality, customer_type');
+            if (q.trim().isNotEmpty) {
+              final like = '%${q.trim()}%';
+              builder = builder.or('full_name.ilike.$like,mobile.ilike.$like');
+            }
+            final data = await builder.order('full_name').limit(30);
+            setSheet(() {
+              results = List<Map<String, dynamic>>.from(data);
+              loading = false;
+            });
+          } catch (_) {
+            setSheet(() => loading = false);
+          }
+        }
+
+        if (!loaded) {
+          loaded = true;
+          doSearch('');
+        }
+
+        return SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.75,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Text('Select $roleLabel', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: TextField(
+                    decoration: const InputDecoration(labelText: 'Search name or mobile', border: OutlineInputBorder()),
+                    onChanged: doSearch,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                ListTile(
+                  leading: const Icon(Icons.add_circle_outline, color: brandBlue),
+                  title: Text('Add new $roleLabel'),
+                  onTap: () async {
+                    final created = await _addCustomerDialog(ctx, customerType);
+                    if (created != null && ctx.mounted) Navigator.pop(ctx, created);
+                  },
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : results.isEmpty
+                          ? const _EmptyState(icon: Icons.people_outline, text: 'No matches. Use "Add new" above.')
+                          : ListView(
+                              children: results
+                                  .map((c) => ListTile(
+                                        leading: InitialAvatar(text: c['full_name']?.toString() ?? '?'),
+                                        title: Text(c['full_name']?.toString() ?? ''),
+                                        subtitle: Text('${c['mobile'] ?? ''} · ${c['customer_type'] ?? ''}'),
+                                        onTap: () => Navigator.pop(ctx, c),
+                                      ))
+                                  .toList(),
+                            ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 // ---------------- TASKS ----------------
