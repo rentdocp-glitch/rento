@@ -68,7 +68,26 @@ jobs:
       - name: Get packages
         run: flutter pub get
 
-      - name: Build unsigned release APK
+      # Decodes the persistent signing key from repo secrets (if configured)
+      # so every build is signed with the SAME key — this lets a new APK
+      # install as an update over the previous one, instead of Android
+      # refusing to install because the signature changed. Secrets are never
+      # printed or committed; if they're not set yet, Gradle silently falls
+      # back to its own per-run debug key as before.
+      - name: Set up release signing (if configured)
+        if: ${{ env.KEYSTORE_B64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > android/app/rento-release.jks
+          cat > android/keystore.properties <<EOF
+          storeFile=rento-release.jks
+          storePassword=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}
+          keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
+          EOF
+
+      - name: Build release APK
         run: flutter build apk --release --no-tree-shake-icons
 
       - name: Upload APK artifact
