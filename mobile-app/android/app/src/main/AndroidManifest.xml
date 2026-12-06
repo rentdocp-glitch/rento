@@ -8,6 +8,15 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE"/>
         </intent>
+        <!-- Needed (Android 11+ package visibility) so the app can detect
+             and explicitly target WhatsApp Business vs regular WhatsApp
+             when opening a WhatsApp chat, instead of guessing. -->
+        <package android:name="com.whatsapp.w4b"/>
+        <package android:name="com.whatsapp"/>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
     </queries>
 
     <application

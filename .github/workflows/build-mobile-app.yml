@@ -13,7 +13,33 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    name: Analyze & test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Flutter analyze (fails on errors/warnings)
+        run: flutter analyze
+
+      - name: Flutter test
+        run: flutter test --reporter expanded
+
   build:
+    name: Build signed-ready release APK
+    needs: test
     runs-on: ubuntu-latest
     defaults:
       run:

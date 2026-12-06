@@ -1,0 +1,6 @@
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # Keep the default flutter_lints rule set. No app-specific overrides
+    # yet; tighten this file as the codebase grows.

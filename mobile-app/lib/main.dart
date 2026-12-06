@@ -5,6 +5,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'business_logic.dart';
+import 'whatsapp_helper.dart';
+
 const supabaseUrl = 'https://xqvkjzzcvajundvnwalb.supabase.co';
 const supabaseAnonKey =
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhxdmtqenpjdmFqdW5kdm53YWxiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMxMjU0MTMsImV4cCI6MjEwODcwMTQxM30.nLfs0WBHeiLK5D-pZiCoRx9gGtGvwhva477hm7C_eTo';
@@ -885,7 +888,13 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                   (c['customer_type']?.toString() ?? '').isEmpty ? '-' : c['customer_type'].toString()[0].toUpperCase() + c['customer_type'].toString().substring(1),
                                   color: brandBlue,
                                 ),
-                                trailingBottom: RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
+                                trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  WhatsAppActionButton(
+                                    phone: c['mobile']?.toString(),
+                                    message: 'Hi ${c['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
+                                  ),
+                                  RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
+                                ]),
                               );
                             },
                           ),
@@ -931,7 +940,10 @@ class _LeadsScreenState extends State<LeadsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final data = await crm.from('leads').select().order('created_at', ascending: false).limit(300);
+      // Embeds the linked customer's name/mobile (read-only join, no schema
+      // change) so the WhatsApp button has a number to use when a lead is
+      // linked to a customer record.
+      final data = await crm.from('leads').select('*, customer:customer_id(full_name, mobile)').order('created_at', ascending: false).limit(300);
       setState(() {
         _rows = List<Map<String, dynamic>>.from(data);
         _loading = false;
@@ -1067,13 +1079,21 @@ class _LeadsScreenState extends State<LeadsScreen> {
                             itemBuilder: (context, i) {
                               final l = visible[i];
                               final typeLabel = (l['lead_type']?.toString() ?? '').isEmpty ? '' : l['lead_type'].toString()[0].toUpperCase() + l['lead_type'].toString().substring(1);
+                              final linkedCustomer = l['customer'] as Map<String, dynamic>?;
                               return ListRowCard(
                                 leading: InitialAvatar(text: l['source']?.toString() ?? typeLabel, color: brandBlue),
                                 title: '$typeLabel · ${l['source'] ?? 'No source'}',
                                 subtitle: l['remarks']?.toString(),
                                 onTap: () => _leadSheet(existing: l),
                                 trailingTop: GestureDetector(onTap: () => _changeStatus(l), child: StatusPill(l['status']?.toString() ?? '')),
-                                trailingBottom: RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
+                                trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  WhatsAppActionButton(
+                                    phone: linkedCustomer?['mobile']?.toString(),
+                                    message: linkedCustomer == null ? null : 'Hi ${linkedCustomer['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
+                                    tooltip: linkedCustomer == null ? 'Link this lead to a customer to enable WhatsApp' : 'Message on WhatsApp',
+                                  ),
+                                  RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
+                                ]),
                               );
                             },
                           ),
@@ -1111,11 +1131,10 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
   }
 
   bool _isExpiringSoon(Map<String, dynamic> a) {
-    if (a['status'] == 'Cancelled' || a['end_date'] == null) return false;
-    final end = DateTime.tryParse(a['end_date'].toString());
-    if (end == null) return false;
-    final days = end.difference(DateTime.now()).inDays;
-    return days <= 30;
+    return isAgreementExpiringSoon(
+      status: a['status']?.toString(),
+      endDate: a['end_date'] == null ? null : DateTime.tryParse(a['end_date'].toString()),
+    );
   }
 
   List<Map<String, dynamic>> get _visible {
@@ -1144,7 +1163,10 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final data = await crm.from('agreements').select().order('created_at', ascending: false).limit(300);
+      // Embeds the linked tenant's name/mobile (read-only join, no schema
+      // change) — the tenant is who the WhatsApp button messages for an
+      // agreement (renewal reminders, document requests, etc).
+      final data = await crm.from('agreements').select('*, tenant:tenant_id(full_name, mobile)').order('created_at', ascending: false).limit(300);
       setState(() {
         _rows = List<Map<String, dynamic>>.from(data);
         _loading = false;
@@ -1214,7 +1236,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
     );
     if (ok == true) {
       final months = int.tryParse(duration.text.trim()) ?? 11;
-      final endDate = startDate != null ? DateTime(startDate!.year, startDate!.month + months, startDate!.day) : null;
+      final endDate = startDate != null ? computeAgreementEndDate(startDate!, months) : null;
       final payload = {
         'agreement_number': number.text.trim().isEmpty ? null : number.text.trim(),
         'monthly_rent': double.tryParse(rent.text.trim()),
@@ -1247,31 +1269,16 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
   }
 
   Widget? _expiryChip(Map<String, dynamic> a) {
-    if (a['status'] == 'Cancelled' || a['end_date'] == null) return null;
-    final end = DateTime.tryParse(a['end_date'].toString());
-    if (end == null) return null;
-    final days = end.difference(DateTime.now()).inDays;
-    String label;
-    Color color;
-    if (days < 0) {
-      label = 'Expired';
-      color = dangerRed;
-    } else if (days <= 7) {
-      label = 'Expires in $days d';
-      color = dangerRed;
-    } else if (days <= 15) {
-      label = 'Expires in $days d';
-      color = warningAmber;
-    } else if (days <= 30) {
-      label = 'Expires in $days d';
-      color = warningAmber;
-    } else {
-      return null;
-    }
+    final info = agreementExpiryChipInfo(
+      status: a['status']?.toString(),
+      endDate: a['end_date'] == null ? null : DateTime.tryParse(a['end_date'].toString()),
+    );
+    if (info == null) return null;
+    final color = info.severe ? dangerRed : warningAmber;
     return Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(Icons.hourglass_bottom, size: 12, color: color),
       const SizedBox(width: 3),
-      Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+      Text(info.label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
     ]);
   }
 
@@ -1323,6 +1330,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                               final a = visible[i];
                               final rent = (a['monthly_rent'] as num?)?.toDouble() ?? 0;
                               final chip = _expiryChip(a);
+                              final tenant = a['tenant'] as Map<String, dynamic>?;
                               return ListRowCard(
                                 leading: InitialAvatar(text: a['agreement_number']?.toString() ?? 'A', color: brandBlue),
                                 title: a['agreement_number']?.toString() ?? 'Agreement',
@@ -1333,6 +1341,11 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     if (chip != null) ...[chip, const SizedBox(width: 6)],
+                                    WhatsAppActionButton(
+                                      phone: tenant?['mobile']?.toString(),
+                                      message: tenant == null ? null : 'Hi ${tenant['full_name'] ?? ''}, this is Doorstep Rent Agreement Service, regarding agreement ${a['agreement_number'] ?? ''}.',
+                                      tooltip: tenant == null ? 'No tenant linked to this agreement' : 'Message tenant on WhatsApp',
+                                    ),
                                     RecordMenu(onEdit: () => _agreementSheet(existing: a), onDelete: () => _deleteAgreement(a)),
                                   ],
                                 ),
@@ -1368,9 +1381,10 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   bool _isOverdue(Map<String, dynamic> t) {
-    if (t['status'] == 'done' || t['due_date'] == null) return false;
-    final due = DateTime.tryParse(t['due_date'].toString());
-    return due != null && due.isBefore(DateTime.now());
+    return isTaskOverdue(
+      status: t['status']?.toString(),
+      dueDate: t['due_date'] == null ? null : DateTime.tryParse(t['due_date'].toString()),
+    );
   }
 
   List<Map<String, dynamic>> get _visible {
@@ -2421,10 +2435,128 @@ class MoreScreen extends StatelessWidget {
           tile(Icons.badge, 'Staff', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffScreen()))),
           tile(Icons.folder_shared, 'Documents / KYC', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerPickerScreen()))),
           tile(Icons.bar_chart, 'Reports', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
+          tile(Icons.chat_bubble_outline, 'WhatsApp Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WhatsAppSettingsScreen()))),
           const SizedBox(height: 8),
           tile(Icons.logout, 'Log out', () => supabase.auth.signOut(), danger: true),
         ],
       ),
+    );
+  }
+}
+
+// ---------------- WHATSAPP SETTINGS ----------------
+
+class WhatsAppSettingsScreen extends StatefulWidget {
+  const WhatsAppSettingsScreen({super.key});
+  @override
+  State<WhatsAppSettingsScreen> createState() => _WhatsAppSettingsScreenState();
+}
+
+class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
+  final _numberCtrl = TextEditingController();
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final number = await getBusinessWhatsAppNumber(crm);
+    if (!mounted) return;
+    setState(() {
+      _numberCtrl.text = number;
+      _loading = false;
+    });
+  }
+
+  Future<void> _save() async {
+    final value = _numberCtrl.text.trim();
+    if (value.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a number first')));
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await setBusinessWhatsAppNumber(crm, value);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved')));
+      }
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar('WhatsApp Settings'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('Business WhatsApp number', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: textDark)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _numberCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Mobile number', border: OutlineInputBorder(), prefixText: '+91 '),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    onPressed: _saving ? null : _save,
+                    child: _saving ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Save'),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFFDE68A))),
+                  child: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Icon(Icons.info_outline, size: 18, color: warningAmber),
+                        SizedBox(width: 8),
+                        Text('About the two WhatsApp accounts', style: TextStyle(fontWeight: FontWeight.w700, color: textDark)),
+                      ]),
+                      SizedBox(height: 8),
+                      Text(
+                        'When you tap the WhatsApp button on a Customer, Lead or Agreement, this app '
+                        'tries to open WhatsApp Business directly, so your messages to customers always '
+                        'go out from the business number, not your personal one.\n\n'
+                        'This works reliably if WhatsApp Business is installed as its own separate app '
+                        'alongside your personal WhatsApp.\n\n'
+                        'If instead your phone runs two WhatsApp accounts through a "Dual Apps" / "Clone '
+                        'apps" feature (two copies of the same app), Android has no way for any app, '
+                        'including this one, to tell those two copies apart or target one of them. In '
+                        'that case WhatsApp will open its own account picker, or regular WhatsApp may '
+                        'open instead of Business — if that happens, just confirm you\'re on the Business '
+                        'account before sending.\n\n'
+                        'This app never sends a message on its own. It only opens WhatsApp with the chat '
+                        'ready — you always tap Send yourself.',
+                        style: TextStyle(fontSize: 12.5, color: textMuted, height: 1.4),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'The number above is kept for reference and for any future WhatsApp Cloud API setup. '
+                  'It is not used as the "from" number for the buttons above — those simply open whichever '
+                  'WhatsApp account the phone resolves, per the note above.',
+                  style: TextStyle(fontSize: 11.5, color: textMuted),
+                ),
+              ],
+            ),
     );
   }
 }
