@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -1484,6 +1487,345 @@ class _StaffScreenState extends State<StaffScreen> {
   }
 }
 
+// ---------------- DOCUMENTS / KYC ----------------
+
+const documentTypes = [
+  'owner_aadhaar',
+  'owner_pan',
+  'tenant_aadhaar',
+  'tenant_pan',
+  'property_document',
+  'supporting_document',
+  'agreement_draft',
+  'registered_agreement',
+];
+
+String documentTypeLabel(String t) {
+  switch (t) {
+    case 'owner_aadhaar':
+      return 'Owner Aadhaar';
+    case 'owner_pan':
+      return 'Owner PAN';
+    case 'tenant_aadhaar':
+      return 'Tenant Aadhaar';
+    case 'tenant_pan':
+      return 'Tenant PAN';
+    case 'property_document':
+      return 'Property Document';
+    case 'supporting_document':
+      return 'Supporting Document';
+    case 'agreement_draft':
+      return 'Agreement Draft';
+    case 'registered_agreement':
+      return 'Registered Agreement';
+    default:
+      return t;
+  }
+}
+
+class CustomerPickerScreen extends StatefulWidget {
+  const CustomerPickerScreen({super.key});
+  @override
+  State<CustomerPickerScreen> createState() => _CustomerPickerScreenState();
+}
+
+class _CustomerPickerScreenState extends State<CustomerPickerScreen> {
+  List<Map<String, dynamic>> _all = [];
+  List<Map<String, dynamic>> _filtered = [];
+  bool _loading = true;
+  final _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await crm.from('customers').select('id, full_name, mobile, customer_type').order('full_name').limit(500);
+      setState(() {
+        _all = List<Map<String, dynamic>>.from(data);
+        _filtered = _all;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() => _loading = false);
+    }
+  }
+
+  void _filter(String q) {
+    setState(() {
+      _filtered = _all.where((c) {
+        final name = (c['full_name'] ?? '').toString().toLowerCase();
+        final mobile = (c['mobile'] ?? '').toString();
+        return name.contains(q.toLowerCase()) || mobile.contains(q);
+      }).toList();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Select Customer'), backgroundColor: brandBlue, foregroundColor: Colors.white),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: TextField(
+                    controller: _search,
+                    onChanged: _filter,
+                    decoration: const InputDecoration(labelText: 'Search by name or mobile', border: OutlineInputBorder(), prefixIcon: Icon(Icons.search)),
+                  ),
+                ),
+                Expanded(
+                  child: _filtered.isEmpty
+                      ? const _EmptyState(text: 'No customers found.')
+                      : ListView.separated(
+                          itemCount: _filtered.length,
+                          separatorBuilder: (_, __) => const Divider(height: 1),
+                          itemBuilder: (context, i) {
+                            final c = _filtered[i];
+                            return ListTile(
+                              title: Text(c['full_name']?.toString() ?? ''),
+                              subtitle: Text('${c['mobile'] ?? ''} · ${c['customer_type'] ?? ''}'),
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => CustomerDocumentsScreen(customerId: c['id'].toString(), customerName: c['full_name']?.toString() ?? '')),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class CustomerDocumentsScreen extends StatefulWidget {
+  final String customerId;
+  final String customerName;
+  const CustomerDocumentsScreen({super.key, required this.customerId, required this.customerName});
+  @override
+  State<CustomerDocumentsScreen> createState() => _CustomerDocumentsScreenState();
+}
+
+class _CustomerDocumentsScreenState extends State<CustomerDocumentsScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+  bool _uploading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final data = await crm.from('documents').select().eq('customer_id', widget.customerId).order('created_at', ascending: false);
+      setState(() {
+        _rows = List<Map<String, dynamic>>.from(data);
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _upload() async {
+    String type = documentTypes.first;
+    final chosenType = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Document type', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: type,
+                  decoration: const InputDecoration(border: OutlineInputBorder()),
+                  items: documentTypes.map((t) => DropdownMenuItem(value: t, child: Text(documentTypeLabel(t)))).toList(),
+                  onChanged: (v) => setSheet(() => type = v ?? documentTypes.first),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(style: FilledButton.styleFrom(backgroundColor: brandBlue), onPressed: () => Navigator.pop(ctx, type), child: const Text('Continue')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (chosenType == null || !mounted) return;
+
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(leading: const Icon(Icons.camera_alt), title: const Text('Take photo'), onTap: () => Navigator.pop(ctx, ImageSource.camera)),
+            ListTile(leading: const Icon(Icons.photo_library), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(ctx, ImageSource.gallery)),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+
+    try {
+      final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 70);
+      if (picked == null) return;
+      setState(() => _uploading = true);
+      final bytes = await picked.readAsBytes();
+      final path = '${widget.customerId}/${chosenType}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      await supabase.storage.from('documents').uploadBinary(path, Uint8List.fromList(bytes), fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: true));
+      await crm.from('documents').insert({
+        'customer_id': widget.customerId,
+        'document_type': chosenType,
+        'storage_path': path,
+        'verification_status': 'pending',
+        'uploaded_by': supabase.auth.currentUser?.id,
+      });
+      setState(() => _uploading = false);
+      _load();
+    } catch (e) {
+      setState(() => _uploading = false);
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Future<void> _view(Map<String, dynamic> d) async {
+    try {
+      final url = await supabase.storage.from('documents').createSignedUrl(d['storage_path'].toString(), 3600);
+      if (!mounted) return;
+      Navigator.push(context, MaterialPageRoute(builder: (_) => DocumentViewerScreen(url: url, title: documentTypeLabel(d['document_type']?.toString() ?? ''))));
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Future<void> _setStatus(Map<String, dynamic> d) async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: ['pending', 'verified', 'rejected']
+              .map((s) => ListTile(title: Text(s), trailing: d['verification_status'] == s ? const Icon(Icons.check, color: brandBlue) : null, onTap: () => Navigator.pop(ctx, s)))
+              .toList(),
+        ),
+      ),
+    );
+    if (chosen != null && chosen != d['verification_status']) {
+      try {
+        await crm.from('documents').update({'verification_status': chosen}).eq('id', d['id']);
+        _load();
+      } catch (e) {
+        if (mounted) _showError(context, e);
+      }
+    }
+  }
+
+  Future<void> _delete(Map<String, dynamic> d) async {
+    if (!await confirmDelete(context, 'document')) return;
+    try {
+      await supabase.storage.from('documents').remove([d['storage_path'].toString()]);
+      await crm.from('documents').delete().eq('id', d['id']);
+      _load();
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Color _statusColor(String s) {
+    switch (s) {
+      case 'verified':
+        return Colors.green;
+      case 'rejected':
+        return Colors.red;
+      default:
+        return Colors.orange;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.customerName), backgroundColor: brandBlue, foregroundColor: Colors.white),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: brandBlue,
+        onPressed: _uploading ? null : _upload,
+        child: _uploading ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Icon(Icons.upload_file, color: Colors.white),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: _rows.isEmpty
+                  ? const _EmptyState(text: 'No documents yet. Tap the upload button to add Aadhaar, PAN or property papers.')
+                  : ListView.separated(
+                      itemCount: _rows.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, i) {
+                        final d = _rows[i];
+                        final status = d['verification_status']?.toString() ?? 'pending';
+                        return ListTile(
+                          leading: const Icon(Icons.description, color: brandBlue),
+                          title: Text(documentTypeLabel(d['document_type']?.toString() ?? '')),
+                          subtitle: Text(d['created_at'] != null ? dfmt.format(DateTime.parse(d['created_at']).toLocal()) : ''),
+                          onTap: () => _view(d),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GestureDetector(
+                                onTap: () => _setStatus(d),
+                                child: Chip(label: Text(status, style: const TextStyle(fontSize: 10, color: Colors.white)), backgroundColor: _statusColor(status)),
+                              ),
+                              IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20), onPressed: () => _delete(d)),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            ),
+    );
+  }
+}
+
+class DocumentViewerScreen extends StatelessWidget {
+  final String url;
+  final String title;
+  const DocumentViewerScreen({super.key, required this.url, required this.title});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title), backgroundColor: brandBlue, foregroundColor: Colors.white),
+      backgroundColor: Colors.black,
+      body: Center(
+        child: InteractiveViewer(
+          child: Image.network(
+            url,
+            loadingBuilder: (ctx, child, progress) => progress == null ? child : const CircularProgressIndicator(color: Colors.white),
+            errorBuilder: (ctx, err, st) => const Padding(padding: EdgeInsets.all(24), child: Text('Could not load this document.', style: TextStyle(color: Colors.white))),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ---------------- REPORTS (basic) ----------------
 
 class ReportsScreen extends StatefulWidget {
@@ -1589,6 +1931,7 @@ class MoreScreen extends StatelessWidget {
           ListTile(leading: const Icon(Icons.payments, color: brandBlue), title: const Text('Payments'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentsScreen()))),
           ListTile(leading: const Icon(Icons.receipt_long, color: brandBlue), title: const Text('Expenses'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()))),
           ListTile(leading: const Icon(Icons.badge, color: brandBlue), title: const Text('Staff'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffScreen()))),
+          ListTile(leading: const Icon(Icons.folder_shared, color: brandBlue), title: const Text('Documents / KYC'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerPickerScreen()))),
           ListTile(leading: const Icon(Icons.bar_chart, color: brandBlue), title: const Text('Reports'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
           const Divider(),
           ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Log out', style: TextStyle(color: Colors.red)), onTap: () => supabase.auth.signOut()),
