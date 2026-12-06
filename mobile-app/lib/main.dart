@@ -215,6 +215,38 @@ Future<void> _showError(BuildContext context, Object e) async {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
 }
 
+Future<bool> confirmDelete(BuildContext context, String what) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Delete?'),
+      content: Text('This will permanently delete this $what. This cannot be undone.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete', style: TextStyle(color: Colors.red))),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+class RecordMenu extends StatelessWidget {
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  const RecordMenu({super.key, required this.onEdit, required this.onDelete});
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<String>(
+      icon: const Icon(Icons.more_vert, size: 20),
+      onSelected: (v) => v == 'edit' ? onEdit() : onDelete(),
+      itemBuilder: (ctx) => const [
+        PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('Edit')])),
+        PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, size: 18, color: Colors.red), SizedBox(width: 8), Text('Delete', style: TextStyle(color: Colors.red))])),
+      ],
+    );
+  }
+}
+
 // ---------------- DASHBOARD ----------------
 
 class DashboardScreen extends StatefulWidget {
@@ -225,6 +257,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   Map<String, int> _counts = {};
+  Map<String, double> _money = {};
   bool _loading = true;
 
   @override
@@ -235,16 +268,57 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _load() async {
     try {
+      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+      final monthStart = DateTime(DateTime.now().year, DateTime.now().month, 1).toIso8601String().substring(0, 10);
+
       final newLeads = await crm.from('leads').select('id').eq('status', 'New').count(CountOption.exact);
-      final overdueTasks = await crm.from('tasks').select('id').eq('status', 'open').lte('due_date', DateTime.now().toIso8601String()).count(CountOption.exact);
+      final followupsToday = await crm.from('leads').select('id').eq('followup_date', todayStr).count(CountOption.exact);
+      final overdueTasks = await crm.from('tasks').select('id').eq('status', 'open').lte('due_date', todayStr).count(CountOption.exact);
       final customers = await crm.from('customers').select('id').count(CountOption.exact);
+      final totalAgreements = await crm.from('agreements').select('id').count(CountOption.exact);
       final activeAgreements = await crm.from('agreements').select('id').neq('status', 'Cancelled').count(CountOption.exact);
+      final expiringSoon = await crm
+          .from('agreements')
+          .select('id')
+          .neq('status', 'Cancelled')
+          .lte('end_date', DateTime.now().add(const Duration(days: 30)).toIso8601String().substring(0, 10))
+          .gte('end_date', todayStr)
+          .count(CountOption.exact);
+
+      final paymentsRows = await crm.from('payments').select('amount, payment_status, payment_date');
+      final expensesRows = await crm.from('expenses').select('amount, expense_date');
+
+      double received = 0, pending = 0, totalExpenses = 0, monthReceived = 0, monthExpenses = 0;
+      for (final r in List<Map<String, dynamic>>.from(paymentsRows)) {
+        final amt = (r['amount'] as num?)?.toDouble() ?? 0;
+        if (r['payment_status'] == 'paid') {
+          received += amt;
+          if ((r['payment_date']?.toString() ?? '').compareTo(monthStart) >= 0) monthReceived += amt;
+        } else {
+          pending += amt;
+        }
+      }
+      for (final r in List<Map<String, dynamic>>.from(expensesRows)) {
+        final amt = (r['amount'] as num?)?.toDouble() ?? 0;
+        totalExpenses += amt;
+        if ((r['expense_date']?.toString() ?? '').compareTo(monthStart) >= 0) monthExpenses += amt;
+      }
+
       setState(() {
         _counts = {
           'New Leads': newLeads.count,
+          'Follow-ups Today': followupsToday.count,
           'Overdue Tasks': overdueTasks.count,
           'Customers': customers.count,
+          'Total Agreements': totalAgreements.count,
           'Active Agreements': activeAgreements.count,
+          'Expiring in 30 Days': expiringSoon.count,
+        };
+        _money = {
+          'Payments Received': received,
+          'Pending Payments': pending,
+          'Total Expenses': totalExpenses,
+          'Profit This Month': monthReceived - monthExpenses,
         };
         _loading = false;
       });
@@ -261,13 +335,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: GridView.count(
+              child: ListView(
                 padding: const EdgeInsets.all(16),
-                crossAxisCount: 2,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.3,
-                children: _counts.entries.map((e) => _StatCard(label: e.key, value: e.value)).toList(),
+                children: [
+                  GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.3,
+                    children: _counts.entries.map((e) => _StatCard(label: e.key, value: '${e.value}')).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Money', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  const SizedBox(height: 8),
+                  GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.5,
+                    children: _money.entries
+                        .map((e) => _StatCard(label: e.key, value: currency.format(e.value), color: e.key == 'Pending Payments' || (e.key == 'Profit This Month' && e.value < 0) ? Colors.red : null))
+                        .toList(),
+                  ),
+                ],
               ),
             ),
     );
@@ -276,13 +370,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
 class _StatCard extends StatelessWidget {
   final String label;
-  final int value;
-  const _StatCard({required this.label, required this.value});
+  final String value;
+  final Color? color;
+  const _StatCard({required this.label, required this.value, this.color});
   @override
   Widget build(BuildContext context) {
+    final c = color ?? brandBlue;
     return Card(
       elevation: 0,
-      color: brandBlue.withOpacity(0.08),
+      color: c.withOpacity(0.08),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -290,9 +386,9 @@ class _StatCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text('$value', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: brandBlue)),
+            Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: c)),
             const SizedBox(height: 6),
-            Text(label, style: const TextStyle(color: Colors.black54)),
+            Text(label, style: const TextStyle(color: Colors.black54, fontSize: 12)),
           ],
         ),
       ),
@@ -331,12 +427,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
     }
   }
 
-  Future<void> _addCustomer() async {
-    final name = TextEditingController();
-    final mobile = TextEditingController();
-    final locality = TextEditingController();
-    final address = TextEditingController();
-    String type = 'tenant';
+  Future<void> _customerSheet({Map<String, dynamic>? existing}) async {
+    final name = TextEditingController(text: existing?['full_name']?.toString() ?? '');
+    final mobile = TextEditingController(text: existing?['mobile']?.toString() ?? '');
+    final locality = TextEditingController(text: existing?['locality']?.toString() ?? '');
+    final address = TextEditingController(text: existing?['address']?.toString() ?? '');
+    String type = existing?['customer_type']?.toString() ?? 'tenant';
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -348,9 +444,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Add Customer', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(existing == null ? 'Add Customer' : 'Edit Customer', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
-                TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name', border: OutlineInputBorder())),
+                TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name *', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 TextField(controller: mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
@@ -373,7 +469,17 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   width: double.infinity,
                   child: FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: brandBlue),
-                    onPressed: () => Navigator.pop(ctx, true),
+                    onPressed: () {
+                      if (name.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Name is required')));
+                        return;
+                      }
+                      if (mobile.text.trim().isNotEmpty && mobile.text.trim().length < 10) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a valid mobile number')));
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
                     child: const Text('Save'),
                   ),
                 ),
@@ -384,15 +490,20 @@ class _CustomersScreenState extends State<CustomersScreen> {
         ),
       ),
     );
-    if (ok == true && name.text.trim().isNotEmpty) {
+    if (ok == true) {
+      final payload = {
+        'full_name': name.text.trim(),
+        'mobile': mobile.text.trim(),
+        'locality': locality.text.trim(),
+        'address': address.text.trim(),
+        'customer_type': type,
+      };
       try {
-        await crm.from('customers').insert({
-          'full_name': name.text.trim(),
-          'mobile': mobile.text.trim(),
-          'locality': locality.text.trim(),
-          'address': address.text.trim(),
-          'customer_type': type,
-        });
+        if (existing == null) {
+          await crm.from('customers').insert(payload);
+        } else {
+          await crm.from('customers').update(payload).eq('id', existing['id']);
+        }
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
@@ -400,11 +511,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
     }
   }
 
+  Future<void> _deleteCustomer(Map<String, dynamic> c) async {
+    if (!await confirmDelete(context, 'customer')) return;
+    try {
+      await crm.from('customers').delete().eq('id', c['id']);
+      _load();
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: topBar('Customers'),
-      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: _addCustomer, child: const Icon(Icons.add, color: Colors.white)),
+      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _customerSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -423,7 +544,13 @@ class _CustomersScreenState extends State<CustomersScreen> {
                           ),
                           title: Text(c['full_name']?.toString() ?? ''),
                           subtitle: Text('${c['mobile'] ?? ''} · ${c['locality'] ?? ''}'),
-                          trailing: Text(c['customer_type']?.toString() ?? ''),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(c['customer_type']?.toString() ?? ''),
+                              RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
+                            ],
+                          ),
                         );
                       },
                     ),
@@ -465,10 +592,11 @@ class _LeadsScreenState extends State<LeadsScreen> {
     }
   }
 
-  Future<void> _addLead() async {
-    String leadType = 'tenant';
-    final remarks = TextEditingController();
-    final source = TextEditingController();
+  Future<void> _leadSheet({Map<String, dynamic>? existing}) async {
+    String leadType = existing?['lead_type']?.toString() ?? 'tenant';
+    final remarks = TextEditingController(text: existing?['remarks']?.toString() ?? '');
+    final source = TextEditingController(text: existing?['source']?.toString() ?? '');
+    DateTime? followup = existing?['followup_date'] != null ? DateTime.tryParse(existing!['followup_date'].toString()) : null;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -480,7 +608,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Add Lead', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(existing == null ? 'Add Lead' : 'Edit Lead', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   value: leadType,
@@ -492,6 +620,15 @@ class _LeadsScreenState extends State<LeadsScreen> {
                 TextField(controller: source, decoration: const InputDecoration(labelText: 'Source (e.g. WhatsApp, Referral)', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder()), maxLines: 2),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.event, size: 16),
+                  label: Text(followup == null ? 'Pick follow-up date' : dfmt.format(followup!)),
+                  onPressed: () async {
+                    final picked = await showDatePicker(context: ctx, initialDate: followup ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
+                    if (picked != null) setSheet(() => followup = picked);
+                  },
+                ),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
@@ -505,12 +642,32 @@ class _LeadsScreenState extends State<LeadsScreen> {
       ),
     );
     if (ok == true) {
+      final payload = {
+        'lead_type': leadType,
+        'source': source.text.trim(),
+        'remarks': remarks.text.trim(),
+        'followup_date': followup?.toIso8601String().substring(0, 10),
+      };
       try {
-        await crm.from('leads').insert({'lead_type': leadType, 'source': source.text.trim(), 'remarks': remarks.text.trim(), 'status': 'New'});
+        if (existing == null) {
+          await crm.from('leads').insert({...payload, 'status': 'New'});
+        } else {
+          await crm.from('leads').update(payload).eq('id', existing['id']);
+        }
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
       }
+    }
+  }
+
+  Future<void> _deleteLead(Map<String, dynamic> l) async {
+    if (!await confirmDelete(context, 'lead')) return;
+    try {
+      await crm.from('leads').delete().eq('id', l['id']);
+      _load();
+    } catch (e) {
+      if (mounted) _showError(context, e);
     }
   }
 
@@ -540,7 +697,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: topBar('Leads'),
-      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: _addLead, child: const Icon(Icons.add, color: Colors.white)),
+      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _leadSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -555,9 +712,15 @@ class _LeadsScreenState extends State<LeadsScreen> {
                         return ListTile(
                           title: Text('${l['lead_type'] ?? ''} · ${l['source'] ?? ''}'),
                           subtitle: Text(l['remarks']?.toString() ?? ''),
-                          trailing: GestureDetector(
-                            onTap: () => _changeStatus(l),
-                            child: Chip(label: Text(l['status']?.toString() ?? '', style: const TextStyle(fontSize: 11)), backgroundColor: brandBlue.withOpacity(0.1)),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GestureDetector(
+                                onTap: () => _changeStatus(l),
+                                child: Chip(label: Text(l['status']?.toString() ?? '', style: const TextStyle(fontSize: 11)), backgroundColor: brandBlue.withOpacity(0.1)),
+                              ),
+                              RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
+                            ],
                           ),
                         );
                       },
@@ -603,55 +766,124 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
     }
   }
 
-  Future<void> _addAgreement() async {
-    final number = TextEditingController();
-    final rent = TextEditingController();
-    final deposit = TextEditingController();
-    final duration = TextEditingController(text: '11');
+  Future<void> _agreementSheet({Map<String, dynamic>? existing}) async {
+    final number = TextEditingController(text: existing?['agreement_number']?.toString() ?? '');
+    final rent = TextEditingController(text: existing?['monthly_rent']?.toString() ?? '');
+    final deposit = TextEditingController(text: existing?['security_deposit']?.toString() ?? '');
+    final duration = TextEditingController(text: existing?['duration_months']?.toString() ?? '11');
+    DateTime? startDate = existing?['start_date'] != null ? DateTime.tryParse(existing!['start_date'].toString()) : null;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Add Agreement', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              TextField(controller: number, decoration: const InputDecoration(labelText: 'Agreement number', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: rent, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monthly rent', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: deposit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Security deposit', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (months)', border: OutlineInputBorder())),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(style: FilledButton.styleFrom(backgroundColor: brandBlue), onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-              ),
-              const SizedBox(height: 16),
-            ],
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(existing == null ? 'Add Agreement' : 'Edit Agreement', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                TextField(controller: number, decoration: const InputDecoration(labelText: 'Agreement number', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: rent, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monthly rent', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: deposit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Security deposit', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (months)', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.event, size: 16),
+                  label: Text(startDate == null ? 'Pick start date' : dfmt.format(startDate!)),
+                  onPressed: () async {
+                    final picked = await showDatePicker(context: ctx, initialDate: startDate ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
+                    if (picked != null) setSheet(() => startDate = picked);
+                  },
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    onPressed: () {
+                      final months = int.tryParse(duration.text.trim());
+                      if (months == null || months <= 0) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a valid duration in months')));
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('Save'),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
           ),
         ),
       ),
     );
     if (ok == true) {
+      final months = int.tryParse(duration.text.trim()) ?? 11;
+      final endDate = startDate != null ? DateTime(startDate!.year, startDate!.month + months, startDate!.day) : null;
+      final payload = {
+        'agreement_number': number.text.trim().isEmpty ? null : number.text.trim(),
+        'monthly_rent': double.tryParse(rent.text.trim()),
+        'security_deposit': double.tryParse(deposit.text.trim()),
+        'duration_months': months,
+        'start_date': startDate?.toIso8601String().substring(0, 10),
+        'end_date': endDate?.toIso8601String().substring(0, 10),
+      };
       try {
-        await crm.from('agreements').insert({
-          'agreement_number': number.text.trim().isEmpty ? null : number.text.trim(),
-          'monthly_rent': double.tryParse(rent.text.trim()),
-          'security_deposit': double.tryParse(deposit.text.trim()),
-          'duration_months': int.tryParse(duration.text.trim()) ?? 11,
-          'status': 'New Enquiry',
-        });
+        if (existing == null) {
+          await crm.from('agreements').insert({...payload, 'status': 'New Enquiry'});
+        } else {
+          await crm.from('agreements').update(payload).eq('id', existing['id']);
+        }
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
       }
     }
+  }
+
+  Future<void> _deleteAgreement(Map<String, dynamic> a) async {
+    if (!await confirmDelete(context, 'agreement')) return;
+    try {
+      await crm.from('agreements').delete().eq('id', a['id']);
+      _load();
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Widget? _expiryChip(Map<String, dynamic> a) {
+    if (a['status'] == 'Cancelled' || a['end_date'] == null) return null;
+    final end = DateTime.tryParse(a['end_date'].toString());
+    if (end == null) return null;
+    final days = end.difference(DateTime.now()).inDays;
+    String label;
+    Color color;
+    if (days < 0) {
+      label = 'Expired';
+      color = Colors.red;
+    } else if (days <= 7) {
+      label = 'Expires in $days d';
+      color = Colors.red;
+    } else if (days <= 15) {
+      label = 'Expires in $days d';
+      color = Colors.orange;
+    } else if (days <= 30) {
+      label = 'Expires in $days d';
+      color = Colors.amber.shade800;
+    } else {
+      return null;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
+    );
   }
 
   Future<void> _changeStatus(Map<String, dynamic> a) async {
@@ -680,7 +912,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: topBar('Agreements'),
-      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: _addAgreement, child: const Icon(Icons.add, color: Colors.white)),
+      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _agreementSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -693,12 +925,26 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                       itemBuilder: (context, i) {
                         final a = _rows[i];
                         final rent = (a['monthly_rent'] as num?)?.toDouble() ?? 0;
+                        final chip = _expiryChip(a);
                         return ListTile(
                           title: Text(a['agreement_number']?.toString() ?? 'Agreement'),
-                          subtitle: Text(rent > 0 ? '${currency.format(rent)}/month' : ''),
-                          trailing: GestureDetector(
-                            onTap: () => _changeStatus(a),
-                            child: Chip(label: Text(a['status']?.toString() ?? '', style: const TextStyle(fontSize: 10)), backgroundColor: brandBlue.withOpacity(0.1)),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(rent > 0 ? '${currency.format(rent)}/month' : ''),
+                              if (chip != null) chip,
+                            ],
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GestureDetector(
+                                onTap: () => _changeStatus(a),
+                                child: Chip(label: Text(a['status']?.toString() ?? '', style: const TextStyle(fontSize: 10)), backgroundColor: brandBlue.withOpacity(0.1)),
+                              ),
+                              RecordMenu(onEdit: () => _agreementSheet(existing: a), onDelete: () => _deleteAgreement(a)),
+                            ],
                           ),
                         );
                       },
@@ -739,9 +985,10 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
-  Future<void> _addTask() async {
-    final title = TextEditingController();
-    DateTime? due;
+  Future<void> _taskSheet({Map<String, dynamic>? existing}) async {
+    final title = TextEditingController(text: existing?['title']?.toString() ?? '');
+    DateTime? due = existing?['due_date'] != null ? DateTime.tryParse(existing!['due_date'].toString()) : null;
+    String priority = existing?['priority']?.toString() ?? 'medium';
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -753,22 +1000,44 @@ class _TasksScreenState extends State<TasksScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Add Task', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(existing == null ? 'Add Task' : 'Edit Task', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
-                TextField(controller: title, decoration: const InputDecoration(labelText: 'Task title', border: OutlineInputBorder())),
+                TextField(controller: title, decoration: const InputDecoration(labelText: 'Task title *', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: priority,
+                  decoration: const InputDecoration(labelText: 'Priority', border: OutlineInputBorder()),
+                  items: const [
+                    DropdownMenuItem(value: 'low', child: Text('Low')),
+                    DropdownMenuItem(value: 'medium', child: Text('Medium')),
+                    DropdownMenuItem(value: 'high', child: Text('High')),
+                    DropdownMenuItem(value: 'urgent', child: Text('Urgent')),
+                  ],
+                  onChanged: (v) => setSheet(() => priority = v ?? 'medium'),
+                ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.calendar_today, size: 16),
                   label: Text(due == null ? 'Pick due date' : dfmt.format(due!)),
                   onPressed: () async {
-                    final picked = await showDatePicker(context: ctx, initialDate: DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
+                    final picked = await showDatePicker(context: ctx, initialDate: due ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
                     if (picked != null) setSheet(() => due = picked);
                   },
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(style: FilledButton.styleFrom(backgroundColor: brandBlue), onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    onPressed: () {
+                      if (title.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Task title is required')));
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('Save'),
+                  ),
                 ),
                 const SizedBox(height: 16),
               ],
@@ -777,13 +1046,28 @@ class _TasksScreenState extends State<TasksScreen> {
         ),
       ),
     );
-    if (ok == true && title.text.trim().isNotEmpty) {
+    if (ok == true) {
+      final payload = {'title': title.text.trim(), 'due_date': due?.toIso8601String().substring(0, 10), 'priority': priority};
       try {
-        await crm.from('tasks').insert({'title': title.text.trim(), 'due_date': due?.toIso8601String(), 'status': 'open', 'priority': 'medium'});
+        if (existing == null) {
+          await crm.from('tasks').insert({...payload, 'status': 'open'});
+        } else {
+          await crm.from('tasks').update(payload).eq('id', existing['id']);
+        }
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
       }
+    }
+  }
+
+  Future<void> _deleteTask(Map<String, dynamic> t) async {
+    if (!await confirmDelete(context, 'task')) return;
+    try {
+      await crm.from('tasks').delete().eq('id', t['id']);
+      _load();
+    } catch (e) {
+      if (mounted) _showError(context, e);
     }
   }
 
@@ -801,7 +1085,7 @@ class _TasksScreenState extends State<TasksScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: topBar('Tasks'),
-      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: _addTask, child: const Icon(Icons.add, color: Colors.white)),
+      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _taskSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -816,8 +1100,9 @@ class _TasksScreenState extends State<TasksScreen> {
                         return CheckboxListTile(
                           value: t['status'] == 'done',
                           onChanged: (_) => _toggle(t),
-                          title: Text(t['title']?.toString() ?? '', style: TextDecoration.lineThrough == null ? null : null),
-                          subtitle: Text(t['due_date'] != null ? dfmt.format(DateTime.parse(t['due_date'])) : 'No due date'),
+                          title: Text(t['title']?.toString() ?? ''),
+                          subtitle: Text('${t['due_date'] != null ? dfmt.format(DateTime.parse(t['due_date'])) : 'No due date'} · ${t['priority'] ?? ''}'),
+                          secondary: RecordMenu(onEdit: () => _taskSheet(existing: t), onDelete: () => _deleteTask(t)),
                         );
                       },
                     ),
@@ -857,10 +1142,11 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     }
   }
 
-  Future<void> _addPayment() async {
-    final amount = TextEditingController();
-    final ref = TextEditingController();
-    String method = 'cash';
+  Future<void> _paymentSheet({Map<String, dynamic>? existing}) async {
+    final amount = TextEditingController(text: existing?['amount']?.toString() ?? '');
+    final ref = TextEditingController(text: existing?['transaction_reference']?.toString() ?? '');
+    String method = existing?['payment_method']?.toString() ?? 'cash';
+    String status = existing?['payment_status']?.toString() ?? 'paid';
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -872,9 +1158,9 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Add Payment', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(existing == null ? 'Add Payment' : 'Edit Payment', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
-                TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount', border: OutlineInputBorder())),
+                TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount *', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: method,
@@ -888,11 +1174,33 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   onChanged: (v) => setSheet(() => method = v ?? 'cash'),
                 ),
                 const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: status,
+                  decoration: const InputDecoration(labelText: 'Status', border: OutlineInputBorder()),
+                  items: const [
+                    DropdownMenuItem(value: 'paid', child: Text('Paid')),
+                    DropdownMenuItem(value: 'pending', child: Text('Pending')),
+                    DropdownMenuItem(value: 'partial', child: Text('Partial')),
+                    DropdownMenuItem(value: 'refunded', child: Text('Refunded')),
+                  ],
+                  onChanged: (v) => setSheet(() => status = v ?? 'paid'),
+                ),
+                const SizedBox(height: 10),
                 TextField(controller: ref, decoration: const InputDecoration(labelText: 'Reference (optional)', border: OutlineInputBorder())),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(style: FilledButton.styleFrom(backgroundColor: brandBlue), onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    onPressed: () {
+                      if (double.tryParse(amount.text.trim()) == null) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a valid amount')));
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('Save'),
+                  ),
                 ),
                 const SizedBox(height: 16),
               ],
@@ -901,14 +1209,19 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
         ),
       ),
     );
-    if (ok == true && amount.text.trim().isNotEmpty) {
+    if (ok == true) {
+      final payload = {
+        'amount': double.tryParse(amount.text.trim()) ?? 0,
+        'payment_method': method,
+        'payment_status': status,
+        'transaction_reference': ref.text.trim(),
+      };
       try {
-        await crm.from('payments').insert({
-          'amount': double.tryParse(amount.text.trim()) ?? 0,
-          'payment_method': method,
-          'transaction_reference': ref.text.trim(),
-          'payment_status': 'paid',
-        });
+        if (existing == null) {
+          await crm.from('payments').insert(payload);
+        } else {
+          await crm.from('payments').update(payload).eq('id', existing['id']);
+        }
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
@@ -916,11 +1229,21 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     }
   }
 
+  Future<void> _deletePayment(Map<String, dynamic> p) async {
+    if (!await confirmDelete(context, 'payment')) return;
+    try {
+      await crm.from('payments').delete().eq('id', p['id']);
+      _load();
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Payments'), backgroundColor: brandBlue, foregroundColor: Colors.white),
-      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: _addPayment, child: const Icon(Icons.add, color: Colors.white)),
+      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _paymentSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -937,7 +1260,13 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                           leading: const Icon(Icons.payments_outlined, color: brandBlue),
                           title: Text(currency.format(amt)),
                           subtitle: Text('${p['payment_method'] ?? ''} · ${p['payment_date'] ?? ''}'),
-                          trailing: Text(p['payment_status']?.toString() ?? ''),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(p['payment_status']?.toString() ?? ''),
+                              RecordMenu(onEdit: () => _paymentSheet(existing: p), onDelete: () => _deletePayment(p)),
+                            ],
+                          ),
                         );
                       },
                     ),
@@ -977,10 +1306,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     }
   }
 
-  Future<void> _addExpense() async {
-    final category = TextEditingController();
-    final desc = TextEditingController();
-    final amount = TextEditingController();
+  Future<void> _expenseSheet({Map<String, dynamic>? existing}) async {
+    final category = TextEditingController(text: existing?['category']?.toString() ?? '');
+    final desc = TextEditingController(text: existing?['description']?.toString() ?? '');
+    final amount = TextEditingController(text: existing?['amount']?.toString() ?? '');
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -991,17 +1320,27 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Add Expense', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text(existing == null ? 'Add Expense' : 'Edit Expense', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 12),
-              TextField(controller: category, decoration: const InputDecoration(labelText: 'Category', border: OutlineInputBorder())),
+              TextField(controller: category, decoration: const InputDecoration(labelText: 'Category *', border: OutlineInputBorder())),
               const SizedBox(height: 10),
               TextField(controller: desc, decoration: const InputDecoration(labelText: 'Description', border: OutlineInputBorder())),
               const SizedBox(height: 10),
-              TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount', border: OutlineInputBorder())),
+              TextField(controller: amount, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount *', border: OutlineInputBorder())),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton(style: FilledButton.styleFrom(backgroundColor: brandBlue), onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                  onPressed: () {
+                    if (category.text.trim().isEmpty || double.tryParse(amount.text.trim()) == null) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a category and a valid amount')));
+                      return;
+                    }
+                    Navigator.pop(ctx, true);
+                  },
+                  child: const Text('Save'),
+                ),
               ),
               const SizedBox(height: 16),
             ],
@@ -1009,9 +1348,14 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         ),
       ),
     );
-    if (ok == true && category.text.trim().isNotEmpty) {
+    if (ok == true) {
+      final payload = {'category': category.text.trim(), 'description': desc.text.trim(), 'amount': double.tryParse(amount.text.trim()) ?? 0};
       try {
-        await crm.from('expenses').insert({'category': category.text.trim(), 'description': desc.text.trim(), 'amount': double.tryParse(amount.text.trim()) ?? 0});
+        if (existing == null) {
+          await crm.from('expenses').insert(payload);
+        } else {
+          await crm.from('expenses').update(payload).eq('id', existing['id']);
+        }
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
@@ -1019,11 +1363,21 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     }
   }
 
+  Future<void> _deleteExpense(Map<String, dynamic> e) async {
+    if (!await confirmDelete(context, 'expense')) return;
+    try {
+      await crm.from('expenses').delete().eq('id', e['id']);
+      _load();
+    } catch (err) {
+      if (mounted) _showError(context, err);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Expenses'), backgroundColor: brandBlue, foregroundColor: Colors.white),
-      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: _addExpense, child: const Icon(Icons.add, color: Colors.white)),
+      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _expenseSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -1040,7 +1394,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                           leading: const Icon(Icons.receipt_long_outlined, color: Colors.redAccent),
                           title: Text(e['category']?.toString() ?? ''),
                           subtitle: Text(e['description']?.toString() ?? ''),
-                          trailing: Text(currency.format(amt), style: const TextStyle(color: Colors.red)),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(currency.format(amt), style: const TextStyle(color: Colors.red)),
+                              RecordMenu(onEdit: () => _expenseSheet(existing: e), onDelete: () => _deleteExpense(e)),
+                            ],
+                          ),
                         );
                       },
                     ),
@@ -1088,9 +1448,23 @@ class _StaffScreenState extends State<StaffScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: _rows.isEmpty
-                  ? const _EmptyState(text: 'No staff found.')
-                  : ListView.separated(
+              child: ListView(
+                children: [
+                  Container(
+                    margin: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: Colors.amber.withOpacity(0.15), borderRadius: BorderRadius.circular(10)),
+                    child: const Text(
+                      'Adding new staff logins from the app isn\'t available yet — it needs a privileged Supabase key that isn\'t configured. Create new staff logins from the web dashboard for now.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  if (_rows.isEmpty)
+                    const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No staff found.', style: TextStyle(color: Colors.grey))))
+                  else
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
                       itemCount: _rows.length,
                       separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, i) {
@@ -1103,6 +1477,97 @@ class _StaffScreenState extends State<StaffScreen> {
                         );
                       },
                     ),
+            ),
+    );
+  }
+}
+
+// ---------------- REPORTS (basic) ----------------
+
+class ReportsScreen extends StatefulWidget {
+  const ReportsScreen({super.key});
+  @override
+  State<ReportsScreen> createState() => _ReportsScreenState();
+}
+
+class _ReportsScreenState extends State<ReportsScreen> {
+  bool _loading = true;
+  Map<String, dynamic> _r = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+      final monthStart = DateTime(DateTime.now().year, DateTime.now().month, 1).toIso8601String().substring(0, 10);
+
+      final newLeadsToday = await crm.from('leads').select('id').gte('created_at', todayStr).count(CountOption.exact);
+      final convertedTotal = await crm.from('leads').select('id').eq('status', 'Converted').count(CountOption.exact);
+      final totalLeads = await crm.from('leads').select('id').count(CountOption.exact);
+
+      final paymentsRows = List<Map<String, dynamic>>.from(await crm.from('payments').select('amount, payment_status, payment_date'));
+      final expensesRows = List<Map<String, dynamic>>.from(await crm.from('expenses').select('amount, expense_date'));
+
+      double todayCollection = 0, monthCollection = 0, monthExpense = 0, todayExpense = 0;
+      for (final p in paymentsRows) {
+        if (p['payment_status'] != 'paid') continue;
+        final amt = (p['amount'] as num?)?.toDouble() ?? 0;
+        final d = p['payment_date']?.toString() ?? '';
+        if (d == todayStr) todayCollection += amt;
+        if (d.compareTo(monthStart) >= 0) monthCollection += amt;
+      }
+      for (final e in expensesRows) {
+        final amt = (e['amount'] as num?)?.toDouble() ?? 0;
+        final d = e['expense_date']?.toString() ?? '';
+        if (d == todayStr) todayExpense += amt;
+        if (d.compareTo(monthStart) >= 0) monthExpense += amt;
+      }
+
+      setState(() {
+        _r = {
+          'New leads today': newLeadsToday.count,
+          'Lead conversion rate': totalLeads.count == 0 ? '0%' : '${(convertedTotal.count * 100 / totalLeads.count).toStringAsFixed(0)}%',
+          "Today's collection": currency.format(todayCollection),
+          "Today's expenses": currency.format(todayExpense),
+          'This month collection': currency.format(monthCollection),
+          'This month expenses': currency.format(monthExpense),
+          'This month profit': currency.format(monthCollection - monthExpense),
+        };
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Reports'), backgroundColor: brandBlue, foregroundColor: Colors.white),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  const Text(
+                    'Basic summary shown here. CSV/PDF export and the full report set (per-locality, staff performance, etc.) are not built yet.',
+                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                  ),
+                  const SizedBox(height: 12),
+                  ..._r.entries.map(
+                    (e) => Card(
+                      child: ListTile(title: Text(e.key), trailing: Text('${e.value}', style: const TextStyle(fontWeight: FontWeight.bold, color: brandBlue))),
+                    ),
+                  ),
+                ],
+              ),
             ),
     );
   }
@@ -1122,6 +1587,7 @@ class MoreScreen extends StatelessWidget {
           ListTile(leading: const Icon(Icons.payments, color: brandBlue), title: const Text('Payments'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentsScreen()))),
           ListTile(leading: const Icon(Icons.receipt_long, color: brandBlue), title: const Text('Expenses'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()))),
           ListTile(leading: const Icon(Icons.badge, color: brandBlue), title: const Text('Staff'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffScreen()))),
+          ListTile(leading: const Icon(Icons.bar_chart, color: brandBlue), title: const Text('Reports'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
           const Divider(),
           ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Log out', style: TextStyle(color: Colors.red)), onTap: () => supabase.auth.signOut()),
         ],
