@@ -1917,10 +1917,119 @@ class _StaffScreenState extends State<StaffScreen> {
     }
   }
 
+  Future<void> _addStaffSheet() async {
+    final name = TextEditingController();
+    final email = TextEditingController();
+    final phone = TextEditingController();
+    String role = 'telecaller';
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Add Staff', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                const Text('Creates a real login. Only an active super_admin or manager can do this.', style: TextStyle(fontSize: 11.5, color: textMuted)),
+                const SizedBox(height: 12),
+                TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name *', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'Email *', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: role,
+                  decoration: const InputDecoration(labelText: 'Role', border: OutlineInputBorder()),
+                  items: const [
+                    DropdownMenuItem(value: 'telecaller', child: Text('Telecaller')),
+                    DropdownMenuItem(value: 'operations', child: Text('Operations')),
+                    DropdownMenuItem(value: 'accounts', child: Text('Accounts')),
+                    DropdownMenuItem(value: 'manager', child: Text('Manager')),
+                    DropdownMenuItem(value: 'super_admin', child: Text('Super Admin')),
+                  ],
+                  onChanged: (v) => setSheet(() => role = v ?? 'telecaller'),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    onPressed: () {
+                      if (name.text.trim().isEmpty || email.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Name and email are required')));
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('Create login'),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true) return;
+    if (!mounted) return;
+    showDialog(context: context, barrierDismissible: false, builder: (_) => const Center(child: CircularProgressIndicator()));
+    try {
+      // Calls the create-staff Supabase Edge Function — it holds the
+      // service-role key server-side and re-checks the caller's own
+      // role itself, so this client never sees or needs that key.
+      final res = await supabase.functions.invoke('create-staff', body: {
+        'full_name': name.text.trim(),
+        'email': email.text.trim(),
+        'phone': phone.text.trim(),
+        'role': role,
+      });
+      if (mounted) Navigator.pop(context); // close spinner
+      final data = res.data;
+      if (res.status != 200 || data == null || data['temp_password'] == null) {
+        final err = (data is Map ? data['error']?.toString() : null) ?? 'Could not create the staff login (status ${res.status}).';
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err), backgroundColor: Colors.red));
+        return;
+      }
+      _load();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Staff login created'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${data['full_name']} (${data['email']})'),
+              const SizedBox(height: 8),
+              const Text('One-time temporary password — share it securely and have them change it after first login:', style: TextStyle(fontSize: 12, color: textMuted)),
+              const SizedBox(height: 6),
+              SelectableText(data['temp_password'].toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: brandBlue)),
+            ],
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done'))],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop(); // close spinner if still open
+        _showError(context, e);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Staff'), backgroundColor: brandBlue, foregroundColor: Colors.white),
+      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: _addStaffSheet, child: const Icon(Icons.person_add_alt_1, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -1928,24 +2037,6 @@ class _StaffScreenState extends State<StaffScreen> {
               child: ListView(
                 padding: const EdgeInsets.only(top: 12, bottom: 24),
                 children: [
-                  Container(
-                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: warningAmber.withOpacity(0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: warningAmber.withOpacity(0.3))),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.info_outline, color: warningAmber, size: 18),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'Adding new staff logins from the app isn\'t available yet — it needs a privileged Supabase key that isn\'t configured. Create new staff logins from the web dashboard for now.',
-                            style: TextStyle(fontSize: 12, color: textDark),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                   if (_rows.isEmpty)
                     const _EmptyState(icon: Icons.badge_outlined, text: 'No staff found.')
                   else
