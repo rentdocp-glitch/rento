@@ -939,16 +939,14 @@ const acquisitionStatuses = [
   'Converted', 'Not Interested', 'Invalid Number', 'Do Not Contact',
 ];
 
-/// First-touch WhatsApp message for a scraped owner lead. Leads with the
-/// real reason they need us (a rent/leave-license agreement is a legal
-/// requirement for every rented-out flat) rather than a cold sales pitch —
-/// both more honest and more likely to convert.
+/// First-touch WhatsApp message for a scraped owner lead. Owner-approved
+/// professional English template (replaces the earlier Hinglish draft) —
+/// addresses the owner by name, and positions the service as hassle-free
+/// doorstep assistance rather than a cold sales pitch.
 String acquisitionOutreachMessage(Map<String, dynamic> row) {
   final name = (row['owner_name']?.toString().trim().isNotEmpty ?? false) ? row['owner_name'].toString().split(' ').first : '';
-  final locality = row['locality']?.toString().trim() ?? '';
-  final greeting = name.isEmpty ? 'Namaste' : 'Namaste $name ji';
-  final where = locality.isEmpty ? 'aapki property' : 'aapki property ($locality)';
-  return '$greeting, Doorstep Rent Agreement Service (Pune) se. $where rent pe dikhi, isliye bata rahe hain — tenant ke saath Rent/Leave-License Agreement banwana kanoonan zaroori hota hai. Hum ghar baithe (doorstep), same-day agreement bana dete hain, bina office jaye. Agar abhi tenant finalize hua ho ya ho raha ho to WhatsApp par bata dijiye, hum details bhej dete hain.';
+  final greeting = name.isEmpty ? 'Hello,' : 'Hello $name ji,';
+  return '$greeting\n\nGreetings from Doorstep Rent Agreement, Pune.\n\nWe help property owners and tenants with rent agreement preparation and registration services at their doorstep.\n\nIf you are planning to rent out your flat or need a rent agreement, we would be happy to assist you.\n\nWould you like to know more about our service?\n\nRegards,\nDoorstep Rent Agreement Team\nPune & PCMC';
 }
 
 class AcquisitionScreen extends StatefulWidget {
