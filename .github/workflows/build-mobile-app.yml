@@ -75,13 +75,16 @@ jobs:
       # printed or committed; if they're not set yet, Gradle silently falls
       # back to its own per-run debug key as before.
       - name: Set up release signing (if configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "No ANDROID_KEYSTORE_BASE64 secret set — skipping, build will use Gradle's default debug signing."
+            exit 0
+          fi
           echo "$KEYSTORE_B64" | base64 -d > android/app/rento-release.jks
           {
             echo "storeFile=rento-release.jks"
@@ -89,6 +92,7 @@ jobs:
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"
           } > android/keystore.properties
+          echo "Release signing configured from repo secrets."
 
       - name: Build release APK
         run: flutter build apk --release --no-tree-shake-icons
