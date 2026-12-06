@@ -20,25 +20,289 @@ Future<void> main() async {
   runApp(const RentoApp());
 }
 
+// ---------------- DESIGN SYSTEM ----------------
+
 const brandBlue = Color(0xFF2452E8);
+const brandBlueDark = Color(0xFF17359E);
+const bgLight = Color(0xFFF5F7FB);
+const cardBorder = Color(0xFFE7EAF3);
+const textDark = Color(0xFF1A1F36);
+const textMuted = Color(0xFF6B7280);
+const successGreen = Color(0xFF16A34A);
+const warningAmber = Color(0xFFD97706);
+const dangerRed = Color(0xFFDC2626);
+const neutralGrey = Color(0xFF6B7280);
+
+/// Maps a free-form status string from any table (lead/agreement/payment/
+/// document/task) to a consistent semantic color, so the same word always
+/// reads the same way across every screen.
+Color statusColor(String status) {
+  final s = status.toLowerCase();
+  if (s.contains('cancel') || s.contains('reject') || s.contains('not interested') || s.contains('not reachable') || s == 'expired') {
+    return dangerRed;
+  }
+  if (s.contains('complet') || s.contains('deliver') || s == 'converted' || s == 'done' || s == 'paid' || s == 'verified' || s == 'active') {
+    return successGreen;
+  }
+  if (s.contains('pending') || s.contains('new') || s.contains('follow') || s.contains('draft') || s == 'open' || s == 'partial' || s.contains('expir')) {
+    return warningAmber;
+  }
+  return brandBlue;
+}
 
 class RentoApp extends StatelessWidget {
   const RentoApp({super.key});
   @override
   Widget build(BuildContext context) {
+    final colorScheme = ColorScheme.fromSeed(seedColor: brandBlue, brightness: Brightness.light);
     return MaterialApp(
       title: 'RENTO CRM',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: brandBlue,
+        colorScheme: colorScheme,
+        scaffoldBackgroundColor: bgLight,
+        fontFamily: 'Roboto',
         appBarTheme: const AppBarTheme(
           backgroundColor: brandBlue,
           foregroundColor: Colors.white,
           elevation: 0,
+          centerTitle: false,
+          titleTextStyle: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700),
         ),
+        cardTheme: CardThemeData(
+          elevation: 0,
+          color: Colors.white,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: cardBorder)),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: cardBorder)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: cardBorder)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: brandBlue, width: 1.5)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: brandBlue,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+          ),
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: Colors.white,
+          indicatorColor: brandBlue.withOpacity(0.12),
+          elevation: 2,
+          labelTextStyle: WidgetStateProperty.resolveWith(
+            (states) => TextStyle(
+              fontSize: 11.5,
+              fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
+              color: states.contains(WidgetState.selected) ? brandBlue : textMuted,
+            ),
+          ),
+        ),
+        textTheme: const TextTheme(
+          titleLarge: TextStyle(color: textDark, fontWeight: FontWeight.w700),
+          titleMedium: TextStyle(color: textDark, fontWeight: FontWeight.w600),
+          bodyLarge: TextStyle(color: textDark),
+          bodyMedium: TextStyle(color: textDark),
+          bodySmall: TextStyle(color: textMuted),
+        ),
+        dividerTheme: const DividerThemeData(color: cardBorder, space: 1, thickness: 1),
       ),
       home: const AuthGate(),
+    );
+  }
+}
+
+/// A small rounded badge used for every status word in the app (lead
+/// status, agreement status, payment/verification status, task priority).
+/// Keeping one widget for this means every screen reads the same way.
+class StatusPill extends StatelessWidget {
+  final String label;
+  final Color? color;
+  const StatusPill(this.label, {super.key, this.color});
+  @override
+  Widget build(BuildContext context) {
+    final c = color ?? statusColor(label);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(color: c.withOpacity(0.12), borderRadius: BorderRadius.circular(20)),
+      child: Text(label, style: TextStyle(color: c, fontSize: 11, fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+/// Consistent search box used at the top of every list screen.
+class AppSearchField extends StatelessWidget {
+  final String hint;
+  final ValueChanged<String> onChanged;
+  const AppSearchField({super.key, required this.hint, required this.onChanged});
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: TextField(
+        onChanged: onChanged,
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: textMuted, fontSize: 14),
+          prefixIcon: const Icon(Icons.search, color: textMuted, size: 20),
+          isDense: true,
+        ),
+      ),
+    );
+  }
+}
+
+/// Horizontal row of quick filter chips (All / New / Active / ...).
+class FilterChipsRow extends StatelessWidget {
+  final List<String> options;
+  final String selected;
+  final ValueChanged<String> onSelected;
+  const FilterChipsRow({super.key, required this.options, required this.selected, required this.onSelected});
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 40,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: options.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final o = options[i];
+          final isSelected = o == selected;
+          return ChoiceChip(
+            label: Text(o, style: TextStyle(fontSize: 12.5, color: isSelected ? Colors.white : textDark, fontWeight: FontWeight.w600)),
+            selected: isSelected,
+            onSelected: (_) => onSelected(o),
+            selectedColor: brandBlue,
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: cardBorder)),
+            showCheckmark: false,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// One circular icon button used in the Dashboard's "Quick actions" row.
+class QuickActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const QuickActionButton({super.key, required this.icon, required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: SizedBox(
+        width: 76,
+        child: Column(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(color: brandBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(16)),
+              child: Icon(icon, color: brandBlue, size: 24),
+            ),
+            const SizedBox(height: 6),
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: textDark, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Avatar circle with initials, used as the leading element on list cards.
+class InitialAvatar extends StatelessWidget {
+  final String text;
+  final Color color;
+  const InitialAvatar({super.key, required this.text, this.color = brandBlue});
+  @override
+  Widget build(BuildContext context) {
+    final letter = text.trim().isEmpty ? '?' : text.trim().substring(0, 1).toUpperCase();
+    return CircleAvatar(
+      radius: 21,
+      backgroundColor: color.withOpacity(0.12),
+      child: Text(letter, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 15)),
+    );
+  }
+}
+
+/// Shared card wrapper for every list row across the app, so Customers,
+/// Leads, Agreements and Tasks all share one visual rhythm.
+class ListRowCard extends StatelessWidget {
+  final Widget leading;
+  final String title;
+  final String? subtitle;
+  final Widget? trailingTop;
+  final Widget? trailingBottom;
+  final VoidCallback? onTap;
+  const ListRowCard({
+    super.key,
+    required this.leading,
+    required this.title,
+    this.subtitle,
+    this.trailingTop,
+    this.trailingBottom,
+    this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                leading,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                      if (subtitle != null && subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: textMuted, fontSize: 12.5)),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (trailingTop != null || trailingBottom != null)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (trailingTop != null) trailingTop!,
+                      if (trailingBottom != null) ...[const SizedBox(height: 4), trailingBottom!],
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -201,13 +465,29 @@ AppBar topBar(String title, {List<Widget>? actions}) {
 
 class _EmptyState extends StatelessWidget {
   final String text;
-  const _EmptyState({required this.text});
+  final IconData icon;
+  const _EmptyState({required this.text, this.icon = Icons.inbox_outlined});
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) => SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        child: SizedBox(height: c.maxHeight, child: Center(child: Text(text, style: const TextStyle(color: Colors.grey)))),
+        child: SizedBox(
+          height: c.maxHeight,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 42, color: textMuted.withOpacity(0.5)),
+                  const SizedBox(height: 10),
+                  Text(text, textAlign: TextAlign.center, style: const TextStyle(color: textMuted, fontSize: 13.5)),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -330,6 +610,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  static const _icons = {
+    'New Leads': Icons.campaign_outlined,
+    'Follow-ups Today': Icons.event_available_outlined,
+    'Overdue Tasks': Icons.warning_amber_outlined,
+    'Customers': Icons.people_outline,
+    'Total Agreements': Icons.folder_outlined,
+    'Active Agreements': Icons.task_alt_outlined,
+    'Expiring in 30 Days': Icons.hourglass_bottom,
+  };
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -339,20 +629,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                 children: [
+                  Text('Live snapshot of your business, right now.', style: const TextStyle(color: textMuted, fontSize: 13)),
+                  const SizedBox(height: 16),
+                  const Text('Quick actions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      QuickActionButton(icon: Icons.person_add_alt_1, label: 'Customer', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen()))),
+                      QuickActionButton(icon: Icons.add_call, label: 'Lead', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen()))),
+                      QuickActionButton(icon: Icons.note_add_outlined, label: 'Agreement', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
+                      QuickActionButton(icon: Icons.playlist_add_check, label: 'Task', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+                  const Text('Overview', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                  const SizedBox(height: 10),
                   GridView.count(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     crossAxisCount: 2,
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 12,
-                    childAspectRatio: 1.3,
-                    children: _counts.entries.map((e) => _StatCard(label: e.key, value: '${e.value}')).toList(),
+                    childAspectRatio: 1.35,
+                    children: _counts.entries
+                        .map((e) => _StatCard(label: e.key, value: '${e.value}', icon: _icons[e.key] ?? Icons.insights, color: e.key == 'Overdue Tasks' || e.key == 'Expiring in 30 Days' ? warningAmber : brandBlue))
+                        .toList(),
                   ),
-                  const SizedBox(height: 16),
-                  const Text('Money', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 22),
+                  const Text('Money', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                  const SizedBox(height: 10),
                   GridView.count(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
@@ -360,9 +668,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     mainAxisSpacing: 12,
                     crossAxisSpacing: 12,
                     childAspectRatio: 1.5,
-                    children: _money.entries
-                        .map((e) => _StatCard(label: e.key, value: currency.format(e.value), color: e.key == 'Pending Payments' || (e.key == 'Profit This Month' && e.value < 0) ? Colors.red : null))
-                        .toList(),
+                    children: _money.entries.map((e) {
+                      final isNegative = e.key == 'Pending Payments' || (e.key == 'Profit This Month' && e.value < 0);
+                      final icon = switch (e.key) {
+                        'Payments Received' => Icons.account_balance_wallet_outlined,
+                        'Pending Payments' => Icons.pending_actions_outlined,
+                        'Total Expenses' => Icons.receipt_long_outlined,
+                        _ => Icons.trending_up,
+                      };
+                      return _StatCard(label: e.key, value: currency.format(e.value), icon: icon, color: isNegative ? dangerRed : successGreen);
+                    }).toList(),
                   ),
                 ],
               ),
@@ -374,26 +689,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
 class _StatCard extends StatelessWidget {
   final String label;
   final String value;
-  final Color? color;
-  const _StatCard({required this.label, required this.value, this.color});
+  final IconData icon;
+  final Color color;
+  const _StatCard({required this.label, required this.value, required this.icon, this.color = brandBlue});
   @override
   Widget build(BuildContext context) {
-    final c = color ?? brandBlue;
-    return Card(
-      elevation: 0,
-      color: c.withOpacity(0.08),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: c)),
-            const SizedBox(height: 6),
-            Text(label, style: const TextStyle(color: Colors.black54, fontSize: 12)),
-          ],
-        ),
+    return Container(
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+            child: Icon(icon, color: color, size: 18),
+          ),
+          const Spacer(),
+          Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: textDark), maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 2),
+          Text(label, style: const TextStyle(color: textMuted, fontSize: 11.5, fontWeight: FontWeight.w500), maxLines: 2),
+        ],
       ),
     );
   }
@@ -410,6 +727,8 @@ class CustomersScreen extends StatefulWidget {
 class _CustomersScreenState extends State<CustomersScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
+  String _query = '';
+  String _typeFilter = 'All';
 
   @override
   void initState() {
@@ -428,6 +747,15 @@ class _CustomersScreenState extends State<CustomersScreen> {
     } catch (e) {
       setState(() => _loading = false);
     }
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    return _rows.where((c) {
+      if (_typeFilter != 'All' && (c['customer_type']?.toString() ?? '') != _typeFilter.toLowerCase()) return false;
+      if (_query.isEmpty) return true;
+      final q = _query.toLowerCase();
+      return (c['full_name'] ?? '').toString().toLowerCase().contains(q) || (c['mobile'] ?? '').toString().contains(q) || (c['locality'] ?? '').toString().toLowerCase().contains(q);
+    }).toList();
   }
 
   Future<void> _customerSheet({Map<String, dynamic>? existing}) async {
@@ -526,6 +854,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visible = _visible;
     return Scaffold(
       appBar: topBar('Customers'),
       floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _customerSheet(), child: const Icon(Icons.add, color: Colors.white)),
@@ -533,30 +862,36 @@ class _CustomersScreenState extends State<CustomersScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: _rows.isEmpty
-                  ? const _EmptyState(text: 'No customers yet. Tap + to add one.')
-                  : ListView.separated(
-                      itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, i) {
-                        final c = _rows[i];
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: brandBlue.withOpacity(0.15),
-                            child: Text((c['full_name'] ?? '?').toString().substring(0, 1).toUpperCase(), style: const TextStyle(color: brandBlue)),
+              child: Column(
+                children: [
+                  AppSearchField(hint: 'Search name, mobile or locality', onChanged: (v) => setState(() => _query = v)),
+                  const SizedBox(height: 8),
+                  FilterChipsRow(options: const ['All', 'Owner', 'Tenant', 'Both'], selected: _typeFilter, onSelected: (v) => setState(() => _typeFilter = v)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? const _EmptyState(icon: Icons.people_outline, text: 'No customers match. Tap + to add one.')
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(top: 4, bottom: 90),
+                            itemCount: visible.length,
+                            itemBuilder: (context, i) {
+                              final c = visible[i];
+                              return ListRowCard(
+                                leading: InitialAvatar(text: c['full_name']?.toString() ?? '?'),
+                                title: c['full_name']?.toString() ?? '',
+                                subtitle: '${c['mobile'] ?? ''} · ${c['locality'] ?? ''}',
+                                onTap: () => _customerSheet(existing: c),
+                                trailingTop: StatusPill(
+                                  (c['customer_type']?.toString() ?? '').isEmpty ? '-' : c['customer_type'].toString()[0].toUpperCase() + c['customer_type'].toString().substring(1),
+                                  color: brandBlue,
+                                ),
+                                trailingBottom: RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
+                              );
+                            },
                           ),
-                          title: Text(c['full_name']?.toString() ?? ''),
-                          subtitle: Text('${c['mobile'] ?? ''} · ${c['locality'] ?? ''}'),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(c['customer_type']?.toString() ?? ''),
-                              RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                  ),
+                ],
+              ),
             ),
     );
   }
@@ -575,11 +910,22 @@ class LeadsScreen extends StatefulWidget {
 class _LeadsScreenState extends State<LeadsScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
+  String _query = '';
+  String _statusFilter = 'All';
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    return _rows.where((l) {
+      if (_statusFilter != 'All' && (l['status']?.toString() ?? '') != _statusFilter) return false;
+      if (_query.isEmpty) return true;
+      final q = _query.toLowerCase();
+      return (l['source'] ?? '').toString().toLowerCase().contains(q) || (l['remarks'] ?? '').toString().toLowerCase().contains(q) || (l['lead_type'] ?? '').toString().toLowerCase().contains(q);
+    }).toList();
   }
 
   Future<void> _load() async {
@@ -698,6 +1044,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visible = _visible;
     return Scaffold(
       appBar: topBar('Leads'),
       floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _leadSheet(), child: const Icon(Icons.add, color: Colors.white)),
@@ -705,29 +1052,34 @@ class _LeadsScreenState extends State<LeadsScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: _rows.isEmpty
-                  ? const _EmptyState(text: 'No leads yet. Tap + to add one.')
-                  : ListView.separated(
-                      itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, i) {
-                        final l = _rows[i];
-                        return ListTile(
-                          title: Text('${l['lead_type'] ?? ''} · ${l['source'] ?? ''}'),
-                          subtitle: Text(l['remarks']?.toString() ?? ''),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              GestureDetector(
-                                onTap: () => _changeStatus(l),
-                                child: Chip(label: Text(l['status']?.toString() ?? '', style: const TextStyle(fontSize: 11)), backgroundColor: brandBlue.withOpacity(0.1)),
-                              ),
-                              RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
-                            ],
+              child: Column(
+                children: [
+                  AppSearchField(hint: 'Search source or remarks', onChanged: (v) => setState(() => _query = v)),
+                  const SizedBox(height: 8),
+                  FilterChipsRow(options: const ['All', ...leadStatuses], selected: _statusFilter, onSelected: (v) => setState(() => _statusFilter = v)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? const _EmptyState(icon: Icons.call_outlined, text: 'No leads match. Tap + to add one.')
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(top: 4, bottom: 90),
+                            itemCount: visible.length,
+                            itemBuilder: (context, i) {
+                              final l = visible[i];
+                              final typeLabel = (l['lead_type']?.toString() ?? '').isEmpty ? '' : l['lead_type'].toString()[0].toUpperCase() + l['lead_type'].toString().substring(1);
+                              return ListRowCard(
+                                leading: InitialAvatar(text: l['source']?.toString() ?? typeLabel, color: brandBlue),
+                                title: '$typeLabel · ${l['source'] ?? 'No source'}',
+                                subtitle: l['remarks']?.toString(),
+                                onTap: () => _leadSheet(existing: l),
+                                trailingTop: GestureDetector(onTap: () => _changeStatus(l), child: StatusPill(l['status']?.toString() ?? '')),
+                                trailingBottom: RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
+                  ),
+                ],
+              ),
             ),
     );
   }
@@ -749,11 +1101,44 @@ class AgreementsScreen extends StatefulWidget {
 class _AgreementsScreenState extends State<AgreementsScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
+  String _query = '';
+  String _filter = 'All';
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  bool _isExpiringSoon(Map<String, dynamic> a) {
+    if (a['status'] == 'Cancelled' || a['end_date'] == null) return false;
+    final end = DateTime.tryParse(a['end_date'].toString());
+    if (end == null) return false;
+    final days = end.difference(DateTime.now()).inDays;
+    return days <= 30;
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    return _rows.where((a) {
+      final status = a['status']?.toString() ?? '';
+      switch (_filter) {
+        case 'Active':
+          if (status == 'Cancelled' || status == 'Agreement Completed' || status == 'Document Delivered') return false;
+          break;
+        case 'Expiring Soon':
+          if (!_isExpiringSoon(a)) return false;
+          break;
+        case 'Completed':
+          if (status != 'Agreement Completed' && status != 'Document Delivered') return false;
+          break;
+        case 'Cancelled':
+          if (status != 'Cancelled') return false;
+          break;
+      }
+      if (_query.isEmpty) return true;
+      final q = _query.toLowerCase();
+      return (a['agreement_number'] ?? '').toString().toLowerCase().contains(q);
+    }).toList();
   }
 
   Future<void> _load() async {
@@ -870,23 +1255,24 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
     Color color;
     if (days < 0) {
       label = 'Expired';
-      color = Colors.red;
+      color = dangerRed;
     } else if (days <= 7) {
       label = 'Expires in $days d';
-      color = Colors.red;
+      color = dangerRed;
     } else if (days <= 15) {
       label = 'Expires in $days d';
-      color = Colors.orange;
+      color = warningAmber;
     } else if (days <= 30) {
       label = 'Expires in $days d';
-      color = Colors.amber.shade800;
+      color = warningAmber;
     } else {
       return null;
     }
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.bold)),
-    );
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(Icons.hourglass_bottom, size: 12, color: color),
+      const SizedBox(width: 3),
+      Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+    ]);
   }
 
   Future<void> _changeStatus(Map<String, dynamic> a) async {
@@ -913,6 +1299,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visible = _visible;
     return Scaffold(
       appBar: topBar('Agreements'),
       floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _agreementSheet(), child: const Icon(Icons.add, color: Colors.white)),
@@ -920,38 +1307,41 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: _rows.isEmpty
-                  ? const _EmptyState(text: 'No agreements yet. Tap + to add one.')
-                  : ListView.separated(
-                      itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, i) {
-                        final a = _rows[i];
-                        final rent = (a['monthly_rent'] as num?)?.toDouble() ?? 0;
-                        final chip = _expiryChip(a);
-                        return ListTile(
-                          title: Text(a['agreement_number']?.toString() ?? 'Agreement'),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(rent > 0 ? '${currency.format(rent)}/month' : ''),
-                              if (chip != null) chip,
-                            ],
+              child: Column(
+                children: [
+                  AppSearchField(hint: 'Search agreement number', onChanged: (v) => setState(() => _query = v)),
+                  const SizedBox(height: 8),
+                  FilterChipsRow(options: const ['All', 'Active', 'Expiring Soon', 'Completed', 'Cancelled'], selected: _filter, onSelected: (v) => setState(() => _filter = v)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? const _EmptyState(icon: Icons.description_outlined, text: 'No agreements match. Tap + to add one.')
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(top: 4, bottom: 90),
+                            itemCount: visible.length,
+                            itemBuilder: (context, i) {
+                              final a = visible[i];
+                              final rent = (a['monthly_rent'] as num?)?.toDouble() ?? 0;
+                              final chip = _expiryChip(a);
+                              return ListRowCard(
+                                leading: InitialAvatar(text: a['agreement_number']?.toString() ?? 'A', color: brandBlue),
+                                title: a['agreement_number']?.toString() ?? 'Agreement',
+                                subtitle: rent > 0 ? '${currency.format(rent)}/month' : null,
+                                onTap: () => _agreementSheet(existing: a),
+                                trailingTop: GestureDetector(onTap: () => _changeStatus(a), child: StatusPill(a['status']?.toString() ?? '')),
+                                trailingBottom: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (chip != null) ...[chip, const SizedBox(width: 6)],
+                                    RecordMenu(onEdit: () => _agreementSheet(existing: a), onDelete: () => _deleteAgreement(a)),
+                                  ],
+                                ),
+                              );
+                            },
                           ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              GestureDetector(
-                                onTap: () => _changeStatus(a),
-                                child: Chip(label: Text(a['status']?.toString() ?? '', style: const TextStyle(fontSize: 10)), backgroundColor: brandBlue.withOpacity(0.1)),
-                              ),
-                              RecordMenu(onEdit: () => _agreementSheet(existing: a), onDelete: () => _deleteAgreement(a)),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                  ),
+                ],
+              ),
             ),
     );
   }
@@ -968,11 +1358,50 @@ class TasksScreen extends StatefulWidget {
 class _TasksScreenState extends State<TasksScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
+  String _query = '';
+  String _filter = 'All';
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  bool _isOverdue(Map<String, dynamic> t) {
+    if (t['status'] == 'done' || t['due_date'] == null) return false;
+    final due = DateTime.tryParse(t['due_date'].toString());
+    return due != null && due.isBefore(DateTime.now());
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    return _rows.where((t) {
+      switch (_filter) {
+        case 'Open':
+          if (t['status'] == 'done' || t['status'] == 'cancelled') return false;
+          break;
+        case 'Overdue':
+          if (!_isOverdue(t)) return false;
+          break;
+        case 'Done':
+          if (t['status'] != 'done') return false;
+          break;
+      }
+      if (_query.isEmpty) return true;
+      return (t['title'] ?? '').toString().toLowerCase().contains(_query.toLowerCase());
+    }).toList();
+  }
+
+  Color _priorityColor(String p) {
+    switch (p) {
+      case 'urgent':
+        return dangerRed;
+      case 'high':
+        return warningAmber;
+      case 'low':
+        return neutralGrey;
+      default:
+        return brandBlue;
+    }
   }
 
   Future<void> _load() async {
@@ -1086,6 +1515,7 @@ class _TasksScreenState extends State<TasksScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visible = _visible;
     return Scaffold(
       appBar: topBar('Tasks'),
       floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _taskSheet(), child: const Icon(Icons.add, color: Colors.white)),
@@ -1093,22 +1523,60 @@ class _TasksScreenState extends State<TasksScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: _rows.isEmpty
-                  ? const _EmptyState(text: 'No tasks yet. Tap + to add one.')
-                  : ListView.separated(
-                      itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, i) {
-                        final t = _rows[i];
-                        return CheckboxListTile(
-                          value: t['status'] == 'done',
-                          onChanged: (_) => _toggle(t),
-                          title: Text(t['title']?.toString() ?? ''),
-                          subtitle: Text('${t['due_date'] != null ? dfmt.format(DateTime.parse(t['due_date'])) : 'No due date'} · ${t['priority'] ?? ''}'),
-                          secondary: RecordMenu(onEdit: () => _taskSheet(existing: t), onDelete: () => _deleteTask(t)),
-                        );
-                      },
-                    ),
+              child: Column(
+                children: [
+                  AppSearchField(hint: 'Search task title', onChanged: (v) => setState(() => _query = v)),
+                  const SizedBox(height: 8),
+                  FilterChipsRow(options: const ['All', 'Open', 'Overdue', 'Done'], selected: _filter, onSelected: (v) => setState(() => _filter = v)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? const _EmptyState(icon: Icons.task_alt_outlined, text: 'No tasks match. Tap + to add one.')
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(top: 4, bottom: 90),
+                            itemCount: visible.length,
+                            itemBuilder: (context, i) {
+                              final t = visible[i];
+                              final done = t['status'] == 'done';
+                              final overdue = _isOverdue(t);
+                              final pColor = _priorityColor(t['priority']?.toString() ?? 'medium');
+                              return Container(
+                                margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+                                child: CheckboxListTile(
+                                  value: done,
+                                  onChanged: (_) => _toggle(t),
+                                  activeColor: brandBlue,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                                  controlAffinity: ListTileControlAffinity.leading,
+                                  title: Text(
+                                    t['title']?.toString() ?? '',
+                                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark, decoration: done ? TextDecoration.lineThrough : null, decorationColor: textMuted),
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Row(
+                                      children: [
+                                        Container(width: 8, height: 8, decoration: BoxDecoration(color: pColor, shape: BoxShape.circle)),
+                                        const SizedBox(width: 6),
+                                        Text(t['priority']?.toString() ?? '', style: TextStyle(color: pColor, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                          t['due_date'] != null ? dfmt.format(DateTime.parse(t['due_date'])) : 'No due date',
+                                          style: TextStyle(color: overdue ? dangerRed : textMuted, fontSize: 11.5, fontWeight: overdue ? FontWeight.w700 : FontWeight.w400),
+                                        ),
+                                        if (overdue) ...[const SizedBox(width: 4), const Icon(Icons.warning_amber, size: 13, color: dangerRed)],
+                                      ],
+                                    ),
+                                  ),
+                                  secondary: RecordMenu(onEdit: () => _taskSheet(existing: t), onDelete: () => _deleteTask(t)),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
     );
   }
@@ -1252,24 +1720,20 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: _rows.isEmpty
-                  ? const _EmptyState(text: 'No payments recorded yet.')
-                  : ListView.separated(
+                  ? const _EmptyState(icon: Icons.payments_outlined, text: 'No payments recorded yet.')
+                  : ListView.builder(
+                      padding: const EdgeInsets.only(top: 12, bottom: 90),
                       itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, i) {
                         final p = _rows[i];
                         final amt = (p['amount'] as num?)?.toDouble() ?? 0;
-                        return ListTile(
-                          leading: const Icon(Icons.payments_outlined, color: brandBlue),
-                          title: Text(currency.format(amt)),
-                          subtitle: Text('${p['payment_method'] ?? ''} · ${p['payment_date'] ?? ''}'),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(p['payment_status']?.toString() ?? ''),
-                              RecordMenu(onEdit: () => _paymentSheet(existing: p), onDelete: () => _deletePayment(p)),
-                            ],
-                          ),
+                        return ListRowCard(
+                          leading: const InitialAvatar(text: '₹', color: successGreen),
+                          title: currency.format(amt),
+                          subtitle: '${p['payment_method'] ?? ''} · ${p['payment_date'] ?? ''}',
+                          onTap: () => _paymentSheet(existing: p),
+                          trailingTop: StatusPill(p['payment_status']?.toString() ?? ''),
+                          trailingBottom: RecordMenu(onEdit: () => _paymentSheet(existing: p), onDelete: () => _deletePayment(p)),
                         );
                       },
                     ),
@@ -1386,24 +1850,20 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: _rows.isEmpty
-                  ? const _EmptyState(text: 'No expenses recorded yet.')
-                  : ListView.separated(
+                  ? const _EmptyState(icon: Icons.receipt_long_outlined, text: 'No expenses recorded yet.')
+                  : ListView.builder(
+                      padding: const EdgeInsets.only(top: 12, bottom: 90),
                       itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, i) {
                         final e = _rows[i];
                         final amt = (e['amount'] as num?)?.toDouble() ?? 0;
-                        return ListTile(
-                          leading: const Icon(Icons.receipt_long_outlined, color: Colors.redAccent),
-                          title: Text(e['category']?.toString() ?? ''),
-                          subtitle: Text(e['description']?.toString() ?? ''),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(currency.format(amt), style: const TextStyle(color: Colors.red)),
-                              RecordMenu(onEdit: () => _expenseSheet(existing: e), onDelete: () => _deleteExpense(e)),
-                            ],
-                          ),
+                        return ListRowCard(
+                          leading: const InitialAvatar(text: '-', color: dangerRed),
+                          title: e['category']?.toString() ?? '',
+                          subtitle: '${e['description'] ?? ''} · ${e['expense_date'] ?? ''}',
+                          onTap: () => _expenseSheet(existing: e),
+                          trailingTop: Text(currency.format(amt), style: const TextStyle(color: dangerRed, fontWeight: FontWeight.w700, fontSize: 14)),
+                          trailingBottom: RecordMenu(onEdit: () => _expenseSheet(existing: e), onDelete: () => _deleteExpense(e)),
                         );
                       },
                     ),
@@ -1452,34 +1912,40 @@ class _StaffScreenState extends State<StaffScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
+                padding: const EdgeInsets.only(top: 12, bottom: 24),
                 children: [
                   Container(
-                    margin: const EdgeInsets.all(12),
+                    margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: Colors.amber.withOpacity(0.15), borderRadius: BorderRadius.circular(10)),
-                    child: const Text(
-                      'Adding new staff logins from the app isn\'t available yet — it needs a privileged Supabase key that isn\'t configured. Create new staff logins from the web dashboard for now.',
-                      style: TextStyle(fontSize: 12),
+                    decoration: BoxDecoration(color: warningAmber.withOpacity(0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: warningAmber.withOpacity(0.3))),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.info_outline, color: warningAmber, size: 18),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Adding new staff logins from the app isn\'t available yet — it needs a privileged Supabase key that isn\'t configured. Create new staff logins from the web dashboard for now.',
+                            style: TextStyle(fontSize: 12, color: textDark),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   if (_rows.isEmpty)
-                    const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No staff found.', style: TextStyle(color: Colors.grey))))
+                    const _EmptyState(icon: Icons.badge_outlined, text: 'No staff found.')
                   else
-                    ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, i) {
-                        final s = _rows[i];
-                        return ListTile(
-                          leading: Icon(Icons.verified_user, color: s['active'] == true ? Colors.green : Colors.grey),
-                          title: Text(s['full_name']?.toString() ?? ''),
-                          subtitle: Text(s['email']?.toString() ?? ''),
-                          trailing: Text(s['role']?.toString() ?? ''),
-                        );
-                      },
-                    ),
+                    ...List.generate(_rows.length, (i) {
+                      final s = _rows[i];
+                      final active = s['active'] == true;
+                      return ListRowCard(
+                        leading: InitialAvatar(text: s['full_name']?.toString() ?? '?', color: active ? successGreen : neutralGrey),
+                        title: s['full_name']?.toString() ?? '',
+                        subtitle: s['email']?.toString(),
+                        trailingTop: StatusPill((s['role']?.toString() ?? '').replaceAll('_', ' '), color: brandBlue),
+                        trailingBottom: StatusPill(active ? 'Active' : 'Inactive', color: active ? successGreen : neutralGrey),
+                      );
+                    }),
                 ],
               ),
             ),
@@ -1533,7 +1999,6 @@ class _CustomerPickerScreenState extends State<CustomerPickerScreen> {
   List<Map<String, dynamic>> _all = [];
   List<Map<String, dynamic>> _filtered = [];
   bool _loading = true;
-  final _search = TextEditingController();
 
   @override
   void initState() {
@@ -1572,25 +2037,21 @@ class _CustomerPickerScreenState extends State<CustomerPickerScreen> {
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: TextField(
-                    controller: _search,
-                    onChanged: _filter,
-                    decoration: const InputDecoration(labelText: 'Search by name or mobile', border: OutlineInputBorder(), prefixIcon: Icon(Icons.search)),
-                  ),
-                ),
+                AppSearchField(hint: 'Search by name or mobile', onChanged: _filter),
+                const SizedBox(height: 8),
                 Expanded(
                   child: _filtered.isEmpty
-                      ? const _EmptyState(text: 'No customers found.')
-                      : ListView.separated(
+                      ? const _EmptyState(icon: Icons.people_outline, text: 'No customers found.')
+                      : ListView.builder(
+                          padding: const EdgeInsets.only(top: 4, bottom: 24),
                           itemCount: _filtered.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1),
                           itemBuilder: (context, i) {
                             final c = _filtered[i];
-                            return ListTile(
-                              title: Text(c['full_name']?.toString() ?? ''),
-                              subtitle: Text('${c['mobile'] ?? ''} · ${c['customer_type'] ?? ''}'),
+                            return ListRowCard(
+                              leading: InitialAvatar(text: c['full_name']?.toString() ?? '?'),
+                              title: c['full_name']?.toString() ?? '',
+                              subtitle: '${c['mobile'] ?? ''} · ${c['customer_type'] ?? ''}',
+                              trailingTop: const Icon(Icons.chevron_right, color: textMuted),
                               onTap: () => Navigator.push(
                                 context,
                                 MaterialPageRoute(builder: (_) => CustomerDocumentsScreen(customerId: c['id'].toString(), customerName: c['full_name']?.toString() ?? '')),
@@ -1749,17 +2210,6 @@ class _CustomerDocumentsScreenState extends State<CustomerDocumentsScreen> {
     }
   }
 
-  Color _statusColor(String s) {
-    switch (s) {
-      case 'verified':
-        return Colors.green;
-      case 'rejected':
-        return Colors.red;
-      default:
-        return Colors.orange;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1774,27 +2224,24 @@ class _CustomerDocumentsScreenState extends State<CustomerDocumentsScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               child: _rows.isEmpty
-                  ? const _EmptyState(text: 'No documents yet. Tap the upload button to add Aadhaar, PAN or property papers.')
-                  : ListView.separated(
+                  ? const _EmptyState(icon: Icons.folder_shared_outlined, text: 'No documents yet. Tap the upload button to add Aadhaar, PAN or property papers.')
+                  : ListView.builder(
+                      padding: const EdgeInsets.only(top: 12, bottom: 90),
                       itemCount: _rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
                       itemBuilder: (context, i) {
                         final d = _rows[i];
                         final status = d['verification_status']?.toString() ?? 'pending';
-                        return ListTile(
-                          leading: const Icon(Icons.description, color: brandBlue),
-                          title: Text(documentTypeLabel(d['document_type']?.toString() ?? '')),
-                          subtitle: Text(d['created_at'] != null ? dfmt.format(DateTime.parse(d['created_at']).toLocal()) : ''),
+                        return ListRowCard(
+                          leading: const InitialAvatar(text: 'D', color: brandBlue),
+                          title: documentTypeLabel(d['document_type']?.toString() ?? ''),
+                          subtitle: d['created_at'] != null ? dfmt.format(DateTime.parse(d['created_at']).toLocal()) : null,
                           onTap: () => _view(d),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              GestureDetector(
-                                onTap: () => _setStatus(d),
-                                child: Chip(label: Text(status, style: const TextStyle(fontSize: 10, color: Colors.white)), backgroundColor: _statusColor(status)),
-                              ),
-                              IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20), onPressed: () => _delete(d)),
-                            ],
+                          trailingTop: GestureDetector(onTap: () => _setStatus(d), child: StatusPill(status)),
+                          trailingBottom: IconButton(
+                            icon: const Icon(Icons.delete_outline, color: dangerRed, size: 20),
+                            onPressed: () => _delete(d),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
                           ),
                         );
                       },
@@ -1902,12 +2349,21 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 children: [
                   const Text(
                     'Basic summary shown here. CSV/PDF export and the full report set (per-locality, staff performance, etc.) are not built yet.',
-                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                    style: TextStyle(color: textMuted, fontSize: 12),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   ..._r.entries.map(
-                    (e) => Card(
-                      child: ListTile(title: Text(e.key), trailing: Text('${e.value}', style: const TextStyle(fontWeight: FontWeight.bold, color: brandBlue))),
+                    (e) => Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(child: Text(e.key, style: const TextStyle(fontSize: 13.5, color: textDark, fontWeight: FontWeight.w500))),
+                          Text('${e.value}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: brandBlue)),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -1923,18 +2379,50 @@ class MoreScreen extends StatelessWidget {
   const MoreScreen({super.key});
   @override
   Widget build(BuildContext context) {
+    Widget tile(IconData icon, String label, VoidCallback onTap, {bool danger = false}) {
+      final color = danger ? dangerRed : brandBlue;
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(icon, color: color, size: 20),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: danger ? dangerRed : textDark))),
+                  if (!danger) const Icon(Icons.chevron_right, color: textMuted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: topBar('More'),
       body: ListView(
+        padding: const EdgeInsets.only(top: 12, bottom: 24),
         children: [
-          ListTile(leading: const Icon(Icons.task_alt, color: brandBlue), title: const Text('Tasks'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
-          ListTile(leading: const Icon(Icons.payments, color: brandBlue), title: const Text('Payments'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentsScreen()))),
-          ListTile(leading: const Icon(Icons.receipt_long, color: brandBlue), title: const Text('Expenses'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()))),
-          ListTile(leading: const Icon(Icons.badge, color: brandBlue), title: const Text('Staff'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffScreen()))),
-          ListTile(leading: const Icon(Icons.folder_shared, color: brandBlue), title: const Text('Documents / KYC'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerPickerScreen()))),
-          ListTile(leading: const Icon(Icons.bar_chart, color: brandBlue), title: const Text('Reports'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
-          const Divider(),
-          ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Log out', style: TextStyle(color: Colors.red)), onTap: () => supabase.auth.signOut()),
+          tile(Icons.task_alt, 'Tasks', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
+          tile(Icons.payments, 'Payments', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentsScreen()))),
+          tile(Icons.receipt_long, 'Expenses', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()))),
+          tile(Icons.badge, 'Staff', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffScreen()))),
+          tile(Icons.folder_shared, 'Documents / KYC', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerPickerScreen()))),
+          tile(Icons.bar_chart, 'Reports', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
+          const SizedBox(height: 8),
+          tile(Icons.logout, 'Log out', () => supabase.auth.signOut(), danger: true),
         ],
       ),
     );
