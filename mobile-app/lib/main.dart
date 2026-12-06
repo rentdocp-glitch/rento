@@ -1078,13 +1078,15 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   }
 
   void _openDetail(Map<String, dynamic> row) {
+    final notesCtrl = TextEditingController(text: row['contact_notes']?.toString() ?? '');
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
         child: SingleChildScrollView(
-          child: Column(
+          child: StatefulBuilder(builder: (ctx, setModalState) {
+            return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1097,6 +1099,8 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
               if ((row['bhk']?.toString() ?? '').isNotEmpty) _detailLine('BHK', row['bhk'].toString()),
               if ((row['price_text']?.toString() ?? '').isNotEmpty) _detailLine('Price', row['price_text'].toString()),
               if ((row['remarks']?.toString() ?? '').isNotEmpty) _detailLine('Remarks', row['remarks'].toString()),
+              if ((row['last_contact_at']?.toString() ?? '').isNotEmpty)
+                _detailLine('Last contacted', row['last_contact_at'].toString().split('T').first),
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -1143,8 +1147,44 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                   ),
                 ),
               const SizedBox(height: 16),
+              const Text('WhatsApp Conversation Notes', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: notesCtrl,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  border: OutlineInputBorder(),
+                  hintText: 'e.g. "Interested, 15 din mein batayenge" ya "Not interested, already done elsewhere"',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Save Notes'),
+                  onPressed: () async {
+                    try {
+                      await crm.from('acquisition_contacts').update({
+                        'contact_notes': notesCtrl.text.trim(),
+                        'last_contact_at': DateTime.now().toIso8601String(),
+                      }).eq('id', row['id']);
+                      row['contact_notes'] = notesCtrl.text.trim();
+                      row['last_contact_at'] = DateTime.now().toIso8601String();
+                      if (ctx.mounted) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Notes saved.')));
+                      }
+                    } catch (e) {
+                      if (ctx.mounted) _showError(ctx, e);
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: 16),
             ],
-          ),
+          );
+          }),
         ),
       ),
     );
