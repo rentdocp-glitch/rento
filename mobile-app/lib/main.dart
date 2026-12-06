@@ -1013,9 +1013,10 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
         final like = '%$q%';
         builder = builder.or('owner_name.ilike.$like,phone.ilike.$like,locality.ilike.$like,property_description.ilike.$like');
       }
-      var countBuilder = crm.from('acquisition_contacts').select('id').count(CountOption.exact);
-      if (_statusFilter != 'All') countBuilder = countBuilder.eq('acquisition_status', _statusFilter);
-      if (_localityFilter != 'All') countBuilder = countBuilder.eq('locality', _localityFilter);
+      var countFilter = crm.from('acquisition_contacts').select('id');
+      if (_statusFilter != 'All') countFilter = countFilter.eq('acquisition_status', _statusFilter);
+      if (_localityFilter != 'All') countFilter = countFilter.eq('locality', _localityFilter);
+      final countBuilder = countFilter.count(CountOption.exact);
       final data = await builder.order('created_at', ascending: false).limit(_pageLimit);
       final countRes = q.isEmpty ? await countBuilder : null;
       setState(() {
