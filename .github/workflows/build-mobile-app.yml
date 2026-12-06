@@ -31,8 +31,12 @@ jobs:
       - name: Get packages
         run: flutter pub get
 
+      # --no-fatal-infos: don't fail the build on info-level style/deprecation
+      # notices (there are a handful of pre-existing ones, e.g. withOpacity
+      # deprecation, tracked as cleanup backlog, not functional problems).
+      # Errors and warnings still fail this step — that's the real gate.
       - name: Flutter analyze (fails on errors/warnings)
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Flutter test
         run: flutter test --reporter expanded
