@@ -945,7 +945,7 @@ const acquisitionStatuses = [
 /// doorstep assistance rather than a cold sales pitch.
 String acquisitionOutreachMessage(Map<String, dynamic> row) {
   final name = (row['owner_name']?.toString().trim().isNotEmpty ?? false) ? row['owner_name'].toString().split(' ').first : '';
-  final greeting = name.isEmpty ? 'Hello,' : 'Hello $name ji,';
+  final greeting = name.isEmpty ? 'Hello Sir/Ma\'am,' : 'Hello $name ji,';
   return '$greeting\n\nGreetings from Doorstep Rent Agreement, Pune.\n\nWe help property owners and tenants with rent agreement preparation and registration services at their doorstep.\n\nIf you are planning to rent out your flat or need a rent agreement, we would be happy to assist you.\n\nWould you like to know more about our service?\n\nRegards,\nDoorstep Rent Agreement Team\nPune & PCMC';
 }
 
