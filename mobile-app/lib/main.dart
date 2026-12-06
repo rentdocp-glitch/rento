@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'business_logic.dart';
 import 'whatsapp_helper.dart';
@@ -557,6 +559,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final todayStr = DateTime.now().toIso8601String().substring(0, 10);
       final monthStart = DateTime(DateTime.now().year, DateTime.now().month, 1).toIso8601String().substring(0, 10);
 
+      final newAcquisitionContacts = await crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'New Data').count(CountOption.exact);
       final newLeads = await crm.from('leads').select('id').eq('status', 'New').count(CountOption.exact);
       final followupsToday = await crm.from('leads').select('id').eq('followup_date', todayStr).count(CountOption.exact);
       final overdueTasks = await crm.from('tasks').select('id').eq('status', 'open').lte('due_date', todayStr).count(CountOption.exact);
@@ -592,6 +595,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       setState(() {
         _counts = {
+          'New Acquisition Contacts': newAcquisitionContacts.count,
           'New Leads': newLeads.count,
           'Follow-ups Today': followupsToday.count,
           'Overdue Tasks': overdueTasks.count,
@@ -614,6 +618,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   static const _icons = {
+    'New Acquisition Contacts': Icons.contacts_outlined,
     'New Leads': Icons.campaign_outlined,
     'Follow-ups Today': Icons.event_available_outlined,
     'Overdue Tasks': Icons.warning_amber_outlined,
@@ -638,14 +643,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const SizedBox(height: 16),
                   const Text('Quick actions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
                   const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      QuickActionButton(icon: Icons.person_add_alt_1, label: 'Customer', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen()))),
-                      QuickActionButton(icon: Icons.add_call, label: 'Lead', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen()))),
-                      QuickActionButton(icon: Icons.note_add_outlined, label: 'Agreement', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
-                      QuickActionButton(icon: Icons.playlist_add_check, label: 'Task', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
-                    ],
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        QuickActionButton(icon: Icons.person_add_alt_1, label: 'Customer', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen()))),
+                        const SizedBox(width: 6),
+                        QuickActionButton(icon: Icons.add_call, label: 'Lead', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen()))),
+                        const SizedBox(width: 6),
+                        QuickActionButton(icon: Icons.note_add_outlined, label: 'Agreement', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
+                        const SizedBox(width: 6),
+                        QuickActionButton(icon: Icons.playlist_add_check, label: 'Task', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
+                        const SizedBox(width: 6),
+                        QuickActionButton(icon: Icons.contacts_outlined, label: 'Acquisition', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 22),
                   const Text('Overview', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
@@ -902,6 +914,286 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                     message: 'Hi ${c['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
                                   ),
                                   RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
+                                ]),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+// ---------------- ACQUISITION CONTACTS ----------------
+// Bulk-imported property-owner leads (bought/collected lists, e.g. the
+// 3,299-row Rent_ALL.csv import). Separate funnel from Leads: staff work
+// through these, mark consent/status, and convert promising ones into a
+// real Lead + Customer once there's been a genuine conversation.
+
+const acquisitionStatuses = [
+  'New Data', 'Consent Pending', 'Eligible for WhatsApp', 'Campaign Sent', 'Delivered', 'Replied',
+  'Interested', 'Property Available', 'Tenant Finalized', 'Agreement Required', 'Follow-up',
+  'Converted', 'Not Interested', 'Invalid Number', 'Do Not Contact',
+];
+
+class AcquisitionScreen extends StatefulWidget {
+  const AcquisitionScreen({super.key});
+  @override
+  State<AcquisitionScreen> createState() => _AcquisitionScreenState();
+}
+
+class _AcquisitionScreenState extends State<AcquisitionScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  int _totalCount = 0;
+  bool _loading = true;
+  String _query = '';
+  String _statusFilter = 'New Data';
+  Timer? _debounce;
+  static const _pageLimit = 150;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 400), () {
+      setState(() => _query = v);
+      _load();
+    });
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      var builder = crm.from('acquisition_contacts').select();
+      if (_statusFilter != 'All') builder = builder.eq('acquisition_status', _statusFilter);
+      final q = _query.trim();
+      if (q.isNotEmpty) {
+        final like = '%$q%';
+        builder = builder.or('owner_name.ilike.$like,phone.ilike.$like,locality.ilike.$like,property_description.ilike.$like');
+      }
+      final countBuilder = _statusFilter == 'All'
+          ? crm.from('acquisition_contacts').select('id').count(CountOption.exact)
+          : crm.from('acquisition_contacts').select('id').eq('acquisition_status', _statusFilter).count(CountOption.exact);
+      final data = await builder.order('created_at', ascending: false).limit(_pageLimit);
+      final countRes = q.isEmpty ? await countBuilder : null;
+      setState(() {
+        _rows = List<Map<String, dynamic>>.from(data);
+        if (countRes != null) _totalCount = countRes.count;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() => _loading = false);
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Future<void> _changeStatus(Map<String, dynamic> row) async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: acquisitionStatuses
+              .map((s) => ListTile(title: Text(s), trailing: row['acquisition_status'] == s ? const Icon(Icons.check, color: brandBlue) : null, onTap: () => Navigator.pop(ctx, s)))
+              .toList(),
+        ),
+      ),
+    );
+    if (chosen != null && chosen != row['acquisition_status']) {
+      try {
+        await crm.from('acquisition_contacts').update({'acquisition_status': chosen}).eq('id', row['id']);
+        _load();
+      } catch (e) {
+        if (mounted) _showError(context, e);
+      }
+    }
+  }
+
+  /// Finds a customer by this contact's phone (creating one if needed),
+  /// inserts a new owner Lead pointing at them, marks this acquisition
+  /// contact as Converted, and links it to the customer — same
+  /// find-or-create-by-mobile pattern used by Properties/Leads elsewhere.
+  Future<void> _convertToLead(Map<String, dynamic> row) async {
+    final phone = row['phone']?.toString().trim() ?? '';
+    if (phone.isEmpty) {
+      _showError(context, 'No phone number on this record — cannot convert.');
+      return;
+    }
+    try {
+      final existing = await crm.from('customers').select('id').eq('mobile', phone).maybeSingle();
+      String customerId;
+      if (existing != null) {
+        customerId = existing['id'].toString();
+      } else {
+        final created = await crm
+            .from('customers')
+            .insert({
+              'full_name': (row['owner_name']?.toString().trim().isEmpty ?? true) ? 'Owner ($phone)' : row['owner_name'],
+              'mobile': phone,
+              'locality': row['locality'],
+              'customer_type': 'owner',
+            })
+            .select('id')
+            .single();
+        customerId = created['id'].toString();
+      }
+      await crm.from('leads').insert({
+        'lead_type': 'owner',
+        'source': 'Acquisition Import',
+        'customer_id': customerId,
+        'status': 'New',
+        'remarks': [row['property_description'], row['locality'], row['bhk'], row['price_text']].where((e) => (e?.toString() ?? '').isNotEmpty).join(' · '),
+      });
+      await crm.from('acquisition_contacts').update({'acquisition_status': 'Converted', 'converted_customer_id': customerId}).eq('id', row['id']);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Converted — customer + lead created.')));
+      }
+      _load();
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  void _openDetail(Map<String, dynamic> row) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(row['owner_name']?.toString().trim().isNotEmpty == true ? row['owner_name'].toString() : 'No name on record', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              Text(row['phone']?.toString() ?? '', style: const TextStyle(color: textMuted)),
+              const SizedBox(height: 12),
+              if ((row['property_description']?.toString() ?? '').isNotEmpty) _detailLine('Property', row['property_description'].toString()),
+              if ((row['locality']?.toString() ?? '').isNotEmpty) _detailLine('Locality', row['locality'].toString()),
+              if ((row['bhk']?.toString() ?? '').isNotEmpty) _detailLine('BHK', row['bhk'].toString()),
+              if ((row['price_text']?.toString() ?? '').isNotEmpty) _detailLine('Price', row['price_text'].toString()),
+              if ((row['remarks']?.toString() ?? '').isNotEmpty) _detailLine('Remarks', row['remarks'].toString()),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.call, size: 18),
+                      label: const Text('Call'),
+                      onPressed: (row['phone']?.toString() ?? '').isEmpty
+                          ? null
+                          : () => launchUrl(Uri.parse('tel:${row['phone']}')),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  WhatsAppActionButton(
+                    phone: row['phone']?.toString(),
+                    message: 'Hi, this is Doorstep Rent Agreement Service regarding your property${(row['locality']?.toString() ?? '').isEmpty ? '' : ' in ${row['locality']}'}.',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.flag_outlined, size: 18),
+                  label: Text('Status: ${row['acquisition_status'] ?? 'New Data'}'),
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _changeStatus(row);
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (row['acquisition_status'] != 'Converted')
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    icon: const Icon(Icons.person_add_alt_1, size: 18),
+                    label: const Text('Convert to Lead'),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _convertToLead(row);
+                    },
+                  ),
+                ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _detailLine(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: RichText(text: TextSpan(style: const TextStyle(color: textDark, fontSize: 13.5), children: [
+          TextSpan(text: '$label: ', style: const TextStyle(fontWeight: FontWeight.w700)),
+          TextSpan(text: value),
+        ])),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar('Acquisition Contacts'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: Column(
+                children: [
+                  AppSearchField(hint: 'Search name, phone, locality or property', onChanged: _onSearchChanged),
+                  const SizedBox(height: 8),
+                  FilterChipsRow(options: const ['All', ...acquisitionStatuses], selected: _statusFilter, onSelected: (v) {
+                    setState(() => _statusFilter = v);
+                    _load();
+                  }),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _query.isEmpty
+                            ? 'Showing ${_rows.length} of $_totalCount contacts${_rows.length < _totalCount ? ' — search to narrow down' : ''}'
+                            : 'Showing ${_rows.length} search result${_rows.length == 1 ? '' : 's'}',
+                        style: const TextStyle(color: textMuted, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Expanded(
+                    child: _rows.isEmpty
+                        ? const _EmptyState(icon: Icons.contacts_outlined, text: 'No contacts match this filter/search.')
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(top: 4, bottom: 24),
+                            itemCount: _rows.length,
+                            itemBuilder: (context, i) {
+                              final row = _rows[i];
+                              final name = row['owner_name']?.toString().trim();
+                              return ListRowCard(
+                                leading: InitialAvatar(text: (name?.isNotEmpty ?? false) ? name! : (row['phone']?.toString() ?? '?')),
+                                title: (name?.isNotEmpty ?? false) ? name! : 'No name · ${row['phone'] ?? ''}',
+                                subtitle: [row['locality'], row['bhk'], row['price_text']].where((e) => (e?.toString() ?? '').isNotEmpty).join(' · '),
+                                onTap: () => _openDetail(row),
+                                trailingTop: GestureDetector(onTap: () => _changeStatus(row), child: StatusPill(row['acquisition_status']?.toString() ?? 'New Data')),
+                                trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  WhatsAppActionButton(phone: row['phone']?.toString(), message: 'Hi, this is Doorstep Rent Agreement Service.'),
                                 ]),
                               );
                             },
@@ -2553,6 +2845,7 @@ class MoreScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.only(top: 12, bottom: 24),
         children: [
+          tile(Icons.contacts_outlined, 'Acquisition Contacts', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
           tile(Icons.task_alt, 'Tasks', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
           tile(Icons.payments, 'Payments', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentsScreen()))),
           tile(Icons.receipt_long, 'Expenses', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()))),
