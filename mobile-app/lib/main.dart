@@ -1238,6 +1238,15 @@ class OutreachQueueScreen extends StatefulWidget {
 
 class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
   static const int dailyCap = 50;
+
+  /// Core service areas (business owner's stated target zone). Leads in
+  /// these localities are queued first — closer to the office, faster
+  /// doorstep turnaround, and stronger "we serve your area" trust pitch.
+  static const List<String> _priorityLocalities = [
+    'Narhe', 'Dhayari', 'Katraj', 'Sinhagad Road',
+    'Baner', 'Wakad', 'Hinjawadi', 'Hinjewadi', 'Punawale', 'Tathawade', 'Bavdhan',
+  ];
+
   List<Map<String, dynamic>> _queue = [];
   int _index = 0;
   int _sentToday = 0;
@@ -1252,14 +1261,34 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final data = await crm
+      // Fill today's queue with target-area leads first; only top up with
+      // other-area leads if the cap isn't reached from the priority zone.
+      final priorityRows = await crm
           .from('acquisition_contacts')
           .select()
           .inFilter('acquisition_status', ['New Data', 'Follow-up'])
+          .inFilter('locality', _priorityLocalities)
           .order('created_at', ascending: true)
           .limit(dailyCap);
+      final priorityList = List<Map<String, dynamic>>.from(priorityRows);
+
+      var combined = priorityList;
+      final remaining = dailyCap - priorityList.length;
+      if (remaining > 0) {
+        final priorityIds = priorityList.map((r) => r['id']).toList();
+        var otherQuery = crm
+            .from('acquisition_contacts')
+            .select()
+            .inFilter('acquisition_status', ['New Data', 'Follow-up']);
+        if (priorityIds.isNotEmpty) {
+          otherQuery = otherQuery.not('id', 'in', '(${priorityIds.join(',')})');
+        }
+        final otherRows = await otherQuery.order('created_at', ascending: true).limit(remaining);
+        combined = [...priorityList, ...List<Map<String, dynamic>>.from(otherRows)];
+      }
+
       setState(() {
-        _queue = List<Map<String, dynamic>>.from(data);
+        _queue = combined;
         _index = 0;
         _loading = false;
       });
