@@ -1239,12 +1239,16 @@ class OutreachQueueScreen extends StatefulWidget {
 class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
   static const int dailyCap = 50;
 
-  /// Core service areas (business owner's stated target zone). Leads in
-  /// these localities are queued first — closer to the office, faster
-  /// doorstep turnaround, and stronger "we serve your area" trust pitch.
+  /// Core service areas (business owner's stated target zone, now confirmed
+  /// to include PCMC per the owner's own "Pune & PCMC" message signature).
+  /// Leads in these localities are queued first — closer to the office,
+  /// faster doorstep turnaround, and stronger "we serve your area" trust pitch.
   static const List<String> _priorityLocalities = [
+    // Original Pune-side target zone
     'Narhe', 'Dhayari', 'Katraj', 'Sinhagad Road',
     'Baner', 'Wakad', 'Hinjawadi', 'Hinjewadi', 'Punawale', 'Tathawade', 'Bavdhan',
+    // PCMC zone (owner confirmed service area)
+    'Ravet', 'Chinchwad', 'Pimpri', 'Moshi', 'Chikhali', 'Charholi',
   ];
 
   List<Map<String, dynamic>> _queue = [];
