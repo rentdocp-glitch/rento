@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -2714,6 +2715,10 @@ class ReportsScreen extends StatefulWidget {
 class _ReportsScreenState extends State<ReportsScreen> {
   bool _loading = true;
   Map<String, dynamic> _r = {};
+  List<MapEntry<String, int>> _leadsByStatus = [];
+  List<MapEntry<String, int>> _leadsByLocality = [];
+  List<MapEntry<String, double>> _collectionByMethod = [];
+  String _reportText = '';
 
   @override
   void initState() {
@@ -2731,16 +2736,26 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final convertedTotal = await crm.from('leads').select('id').eq('status', 'Converted').count(CountOption.exact);
       final totalLeads = await crm.from('leads').select('id').count(CountOption.exact);
 
-      final paymentsRows = List<Map<String, dynamic>>.from(await crm.from('payments').select('amount, payment_status, payment_date'));
+      final leadRows = List<Map<String, dynamic>>.from(
+        await crm.from('leads').select('status, customers(locality)'),
+      );
+      final paymentsRows = List<Map<String, dynamic>>.from(
+        await crm.from('payments').select('amount, payment_status, payment_date, payment_method'),
+      );
       final expensesRows = List<Map<String, dynamic>>.from(await crm.from('expenses').select('amount, expense_date'));
 
       double todayCollection = 0, monthCollection = 0, monthExpense = 0, todayExpense = 0;
+      final methodCollection = <String, double>{};
       for (final p in paymentsRows) {
         if (p['payment_status'] != 'paid') continue;
         final amt = (p['amount'] as num?)?.toDouble() ?? 0;
         final d = p['payment_date']?.toString() ?? '';
         if (d == todayStr) todayCollection += amt;
-        if (d.compareTo(monthStart) >= 0) monthCollection += amt;
+        if (d.compareTo(monthStart) >= 0) {
+          monthCollection += amt;
+          final method = (p['payment_method']?.toString().trim().isEmpty ?? true) ? 'Not specified' : p['payment_method'].toString();
+          methodCollection[method] = (methodCollection[method] ?? 0) + amt;
+        }
       }
       for (final e in expensesRows) {
         final amt = (e['amount'] as num?)?.toDouble() ?? 0;
@@ -2749,27 +2764,119 @@ class _ReportsScreenState extends State<ReportsScreen> {
         if (d.compareTo(monthStart) >= 0) monthExpense += amt;
       }
 
+      final statusCounts = <String, int>{};
+      final localityCounts = <String, int>{};
+      for (final l in leadRows) {
+        final st = (l['status']?.toString() ?? 'Unknown');
+        statusCounts[st] = (statusCounts[st] ?? 0) + 1;
+        final customerData = l['customers'];
+        final loc = (customerData is Map ? customerData['locality']?.toString().trim() : null) ?? '';
+        if (loc.isNotEmpty) localityCounts[loc] = (localityCounts[loc] ?? 0) + 1;
+      }
+      final leadsByStatus = statusCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      final leadsByLocality = localityCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      final collectionByMethod = methodCollection.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+
+      final summary = {
+        'New leads today': newLeadsToday.count,
+        'Lead conversion rate': totalLeads.count == 0 ? '0%' : '${(convertedTotal.count * 100 / totalLeads.count).toStringAsFixed(0)}%',
+        "Today's collection": currency.format(todayCollection),
+        "Today's expenses": currency.format(todayExpense),
+        'This month collection': currency.format(monthCollection),
+        'This month expenses': currency.format(monthExpense),
+        'This month profit': currency.format(monthCollection - monthExpense),
+      };
+
+      final buf = StringBuffer();
+      buf.writeln('RENTO CRM — Business Report');
+      buf.writeln(DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now()));
+      buf.writeln('');
+      buf.writeln('SUMMARY');
+      for (final e in summary.entries) {
+        buf.writeln('${e.key}: ${e.value}');
+      }
+      buf.writeln('');
+      buf.writeln('LEADS BY STATUS');
+      for (final e in leadsByStatus) {
+        buf.writeln('${e.key}: ${e.value}');
+      }
+      if (leadsByLocality.isNotEmpty) {
+        buf.writeln('');
+        buf.writeln('LEADS BY LOCALITY (top areas)');
+        for (final e in leadsByLocality.take(10)) {
+          buf.writeln('${e.key}: ${e.value}');
+        }
+      }
+      if (collectionByMethod.isNotEmpty) {
+        buf.writeln('');
+        buf.writeln('THIS MONTH COLLECTION BY PAYMENT METHOD');
+        for (final e in collectionByMethod) {
+          buf.writeln('${e.key}: ${currency.format(e.value)}');
+        }
+      }
+
       setState(() {
-        _r = {
-          'New leads today': newLeadsToday.count,
-          'Lead conversion rate': totalLeads.count == 0 ? '0%' : '${(convertedTotal.count * 100 / totalLeads.count).toStringAsFixed(0)}%',
-          "Today's collection": currency.format(todayCollection),
-          "Today's expenses": currency.format(todayExpense),
-          'This month collection': currency.format(monthCollection),
-          'This month expenses': currency.format(monthExpense),
-          'This month profit': currency.format(monthCollection - monthExpense),
-        };
+        _r = summary;
+        _leadsByStatus = leadsByStatus;
+        _leadsByLocality = leadsByLocality;
+        _collectionByMethod = collectionByMethod;
+        _reportText = buf.toString();
         _loading = false;
       });
     } catch (e) {
       setState(() => _loading = false);
+      if (mounted) _showError(context, e);
     }
   }
+
+  Future<void> _shareReport() async {
+    if (_reportText.isEmpty) return;
+    await SharePlus.instance.share(ShareParams(text: _reportText, subject: 'RENTO CRM Report'));
+  }
+
+  Widget _sectionCard(String title, List<Widget> rows) {
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: textMuted)),
+          const SizedBox(height: 8),
+          ...rows,
+        ],
+      ),
+    );
+  }
+
+  Widget _kv(String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(k, style: const TextStyle(fontSize: 13.5, color: textDark, fontWeight: FontWeight.w500))),
+            Text(v, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: brandBlue)),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Reports'), backgroundColor: brandBlue, foregroundColor: Colors.white),
+      appBar: AppBar(
+        title: const Text('Reports'),
+        backgroundColor: brandBlue,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.share),
+            tooltip: 'Share report',
+            onPressed: _loading ? null : _shareReport,
+          ),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -2777,24 +2884,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  const Text(
-                    'Basic summary shown here. CSV/PDF export and the full report set (per-locality, staff performance, etc.) are not built yet.',
-                    style: TextStyle(color: textMuted, fontSize: 12),
+                  _sectionCard('SUMMARY', _r.entries.map((e) => _kv(e.key, '${e.value}')).toList()),
+                  _sectionCard('LEADS BY STATUS', _leadsByStatus.map((e) => _kv(e.key, '${e.value}')).toList()),
+                  _sectionCard('LEADS BY LOCALITY (TOP AREAS)', _leadsByLocality.take(10).map((e) => _kv(e.key, '${e.value}')).toList()),
+                  _sectionCard(
+                    'THIS MONTH COLLECTION BY PAYMENT METHOD',
+                    _collectionByMethod.map((e) => _kv(e.key, currency.format(e.value))).toList(),
                   ),
-                  const SizedBox(height: 14),
-                  ..._r.entries.map(
-                    (e) => Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(child: Text(e.key, style: const TextStyle(fontSize: 13.5, color: textDark, fontWeight: FontWeight.w500))),
-                          Text('${e.value}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: brandBlue)),
-                        ],
-                      ),
-                    ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Tap the share icon (top-right) to send this full report via WhatsApp, email, or any app.',
+                    style: TextStyle(color: textMuted, fontSize: 12),
                   ),
                 ],
               ),
