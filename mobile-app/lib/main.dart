@@ -961,6 +961,8 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   bool _loading = true;
   String _query = '';
   String _statusFilter = 'New Data';
+  String _localityFilter = 'All';
+  List<String> _localities = ['All'];
   Timer? _debounce;
   static const _pageLimit = 150;
 
@@ -968,6 +970,22 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   void initState() {
     super.initState();
     _load();
+    _loadLocalities();
+  }
+
+  Future<void> _loadLocalities() async {
+    try {
+      final data = await crm.from('acquisition_contacts').select('locality');
+      final set = <String>{};
+      for (final r in List<Map<String, dynamic>>.from(data)) {
+        final l = r['locality']?.toString().trim() ?? '';
+        if (l.isNotEmpty) set.add(l);
+      }
+      final sorted = set.toList()..sort();
+      if (mounted) setState(() => _localities = ['All', ...sorted]);
+    } catch (_) {
+      // Non-critical — filter just won't populate if this fails.
+    }
   }
 
   @override
@@ -989,14 +1007,15 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
     try {
       var builder = crm.from('acquisition_contacts').select();
       if (_statusFilter != 'All') builder = builder.eq('acquisition_status', _statusFilter);
+      if (_localityFilter != 'All') builder = builder.eq('locality', _localityFilter);
       final q = _query.trim();
       if (q.isNotEmpty) {
         final like = '%$q%';
         builder = builder.or('owner_name.ilike.$like,phone.ilike.$like,locality.ilike.$like,property_description.ilike.$like');
       }
-      final countBuilder = _statusFilter == 'All'
-          ? crm.from('acquisition_contacts').select('id').count(CountOption.exact)
-          : crm.from('acquisition_contacts').select('id').eq('acquisition_status', _statusFilter).count(CountOption.exact);
+      var countBuilder = crm.from('acquisition_contacts').select('id').count(CountOption.exact);
+      if (_statusFilter != 'All') countBuilder = countBuilder.eq('acquisition_status', _statusFilter);
+      if (_localityFilter != 'All') countBuilder = countBuilder.eq('locality', _localityFilter);
       final data = await builder.order('created_at', ascending: false).limit(_pageLimit);
       final countRes = q.isEmpty ? await countBuilder : null;
       setState(() {
@@ -1215,6 +1234,20 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
               child: Column(
                 children: [
                   AppSearchField(hint: 'Search name, phone, locality or property', onChanged: _onSearchChanged),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: DropdownButtonFormField<String>(
+                      value: _localities.contains(_localityFilter) ? _localityFilter : 'All',
+                      decoration: const InputDecoration(labelText: 'Area / Locality', isDense: true, border: OutlineInputBorder()),
+                      items: _localities.map((l) => DropdownMenuItem(value: l, child: Text(l))).toList(),
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setState(() => _localityFilter = v);
+                        _load();
+                      },
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   FilterChipsRow(options: const ['All', ...acquisitionStatuses], selected: _statusFilter, onSelected: (v) {
                     setState(() => _statusFilter = v);
