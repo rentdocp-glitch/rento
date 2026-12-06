@@ -1227,6 +1227,11 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
           tooltip: "Start today's outreach queue",
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OutreachQueueScreen())).then((_) => _load()),
         ),
+        IconButton(
+          icon: const Icon(Icons.file_upload_outlined, color: Colors.white),
+          tooltip: 'Import leads from CSV',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionImportScreen())).then((_) => _load()),
+        ),
       ]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -3607,6 +3612,7 @@ class MoreScreen extends StatelessWidget {
           tile(Icons.folder_shared, 'Documents / KYC', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerPickerScreen()))),
           tile(Icons.bar_chart, 'Reports', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
           tile(Icons.chat_bubble_outline, 'WhatsApp Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WhatsAppSettingsScreen()))),
+          tile(Icons.smart_toy_outlined, 'RENTO AI Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsScreen()))),
           const SizedBox(height: 8),
           tile(Icons.logout, 'Log out', () => supabase.auth.signOut(), danger: true),
         ],
@@ -3728,6 +3734,399 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+// ---------------- RENTO AI SETTINGS ----------------
+
+class AiSettingsScreen extends StatefulWidget {
+  const AiSettingsScreen({super.key});
+  @override
+  State<AiSettingsScreen> createState() => _AiSettingsScreenState();
+}
+
+class _AiSettingsScreenState extends State<AiSettingsScreen> {
+  bool _loading = true;
+  bool _saving = false;
+  bool _aiEnabled = false;
+  bool _autoReplyEnabled = false;
+  int _dailyLimit = 200;
+  final _faqCtrl = TextEditingController();
+  Map<String, dynamic> _kb = {};
+  int _todayAiReplies = 0;
+  int _handoverCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final row = await crm.from('ai_settings').select().eq('id', true).maybeSingle();
+      final since = DateTime.now();
+      final startOfDay = DateTime(since.year, since.month, since.day).toIso8601String();
+      final sentToday = await crm.from('ai_messages').select('id').eq('sender', 'ai').gte('created_at', startOfDay).count(CountOption.exact);
+      final handovers = await crm.from('ai_conversations').select('id').eq('mode', 'human').count(CountOption.exact);
+      if (!mounted) return;
+      setState(() {
+        if (row != null) {
+          _aiEnabled = row['ai_enabled'] == true;
+          _autoReplyEnabled = row['auto_reply_enabled'] == true;
+          _dailyLimit = (row['daily_message_limit'] as num?)?.toInt() ?? 200;
+          _kb = Map<String, dynamic>.from(row['knowledge_base'] ?? {});
+          _faqCtrl.text = (_kb['faq_text'] ?? '').toString();
+        }
+        _todayAiReplies = sentToday.count;
+        _handoverCount = handovers.count;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() => _loading = false);
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      _kb['faq_text'] = _faqCtrl.text.trim();
+      await crm.from('ai_settings').update({
+        'ai_enabled': _aiEnabled,
+        'auto_reply_enabled': _autoReplyEnabled,
+        'daily_message_limit': _dailyLimit,
+        'knowledge_base': _kb,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', true);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved')));
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar('RENTO AI Settings'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFBFDBFE))),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('AI replies sent today: $_todayAiReplies / $_dailyLimit', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                        const SizedBox(height: 4),
+                        Text('Conversations handed over to staff: $_handoverCount', style: const TextStyle(fontSize: 12.5, color: textMuted)),
+                      ]),
+                    ),
+                  ]),
+                ),
+                const SizedBox(height: 18),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('RENTO AI — master switch', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Turn this off to stop RENTO AI completely, instantly.'),
+                  value: _aiEnabled,
+                  activeTrackColor: brandBlue,
+                  onChanged: (v) => setState(() => _aiEnabled = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto-reply to customers', style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text('When off, AI logs messages but a staff member replies manually.'),
+                  value: _autoReplyEnabled,
+                  activeTrackColor: brandBlue,
+                  onChanged: _aiEnabled ? (v) => setState(() => _autoReplyEnabled = v) : null,
+                ),
+                const SizedBox(height: 8),
+                const Text('Daily AI message limit', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                Slider(
+                  value: _dailyLimit.toDouble(),
+                  min: 20,
+                  max: 1000,
+                  divisions: 49,
+                  label: '$_dailyLimit',
+                  activeColor: brandBlue,
+                  onChanged: (v) => setState(() => _dailyLimit = v.round()),
+                ),
+                const SizedBox(height: 12),
+                const Text('Approved FAQ / business knowledge (used for every AI reply)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _faqCtrl,
+                  maxLines: 10,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: 'e.g. Service areas: Narhe, Dhayari, Katraj... Documents required: Aadhaar + PAN for owner and tenant...\n'
+                        'Only put verified facts here — AI will never say anything outside this text.',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    onPressed: _saving ? null : _save,
+                    child: _saving ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Save'),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFFDE68A))),
+                  child: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Icon(Icons.info_outline, size: 18, color: warningAmber),
+                        SizedBox(width: 8),
+                        Text('Not live yet', style: TextStyle(fontWeight: FontWeight.w700, color: textDark)),
+                      ]),
+                      SizedBox(height: 8),
+                      Text(
+                        'RENTO AI will not actually reply to anyone on WhatsApp until the official '
+                        'WhatsApp Business Cloud API is connected in Meta Business Manager (phone number '
+                        'verification + access token). The master switch above controls behaviour once '
+                        'that one-time setup is done — it does not turn anything on by itself yet.',
+                        style: TextStyle(fontSize: 12.5, color: textMuted, height: 1.4),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+// ---------------- ACQUISITION — REUSABLE CSV IMPORT ----------------
+//
+// Paste-based import (no native file-picker dependency, so it needs no new
+// Android permission and nothing untested on a real device). The owner can
+// select+copy rows straight out of Google Sheets/Excel and paste them here.
+
+const _acqImportFields = ['owner_name', 'phone', 'property_description', 'locality', 'bhk', 'sqft', 'price_text', 'remarks'];
+
+class AcquisitionImportScreen extends StatefulWidget {
+  const AcquisitionImportScreen({super.key});
+  @override
+  State<AcquisitionImportScreen> createState() => _AcquisitionImportScreenState();
+}
+
+class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
+  final _pasteCtrl = TextEditingController();
+  final _labelCtrl = TextEditingController(text: 'Import ${DateTime.now().toString().split(' ').first}');
+  List<String> _headers = [];
+  List<List<String>> _rows = [];
+  final Map<String, int?> _mapping = {for (final f in _acqImportFields) f: null};
+  bool _parsed = false;
+  bool _checked = false;
+  bool _importing = false;
+  List<int> _invalidRows = [];
+  List<int> _duplicateRows = [];
+  List<int> _validNewRows = [];
+  Set<String> _existingPhones = {};
+
+  List<String> _splitLine(String line) {
+    final delim = line.contains('\t') ? '\t' : ',';
+    return line.split(delim).map((c) => c.trim()).toList();
+  }
+
+  void _parse() {
+    final text = _pasteCtrl.text.trim();
+    if (text.isEmpty) return;
+    final lines = text.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return;
+    final headers = _splitLine(lines.first);
+    final rows = lines.skip(1).map(_splitLine).toList();
+    setState(() {
+      _headers = headers;
+      _rows = rows;
+      _parsed = true;
+      _checked = false;
+      // Best-effort auto-map by matching header names.
+      for (final f in _acqImportFields) {
+        final idx = headers.indexWhere((h) => h.toLowerCase().replaceAll(' ', '_').contains(f.split('_').first));
+        _mapping[f] = idx >= 0 ? idx : null;
+      }
+    });
+  }
+
+  Future<void> _checkDuplicates() async {
+    final phoneCol = _mapping['phone'];
+    if (phoneCol == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Map the Phone column first')));
+      return;
+    }
+    setState(() => _importing = true);
+    try {
+      final existing = await crm.from('acquisition_contacts').select('phone');
+      final existingSet = List<Map<String, dynamic>>.from(existing).map((r) => (r['phone'] ?? '').toString().trim()).toSet();
+      final seenInBatch = <String>{};
+      final invalid = <int>[];
+      final dup = <int>[];
+      final validNew = <int>[];
+      for (var i = 0; i < _rows.length; i++) {
+        final row = _rows[i];
+        final phone = phoneCol < row.length ? row[phoneCol].trim() : '';
+        if (phone.isEmpty) {
+          invalid.add(i);
+        } else if (existingSet.contains(phone) || seenInBatch.contains(phone)) {
+          dup.add(i);
+        } else {
+          seenInBatch.add(phone);
+          validNew.add(i);
+        }
+      }
+      setState(() {
+        _existingPhones = existingSet;
+        _invalidRows = invalid;
+        _duplicateRows = dup;
+        _validNewRows = validNew;
+        _checked = true;
+        _importing = false;
+      });
+    } catch (e) {
+      setState(() => _importing = false);
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Future<void> _import() async {
+    setState(() => _importing = true);
+    try {
+      final label = _labelCtrl.text.trim().isEmpty ? 'Import ${DateTime.now().toIso8601String()}' : _labelCtrl.text.trim();
+      final toInsert = _validNewRows.map((i) {
+        final row = _rows[i];
+        String val(String field) {
+          final idx = _mapping[field];
+          if (idx == null || idx >= row.length) return '';
+          return row[idx].trim();
+        }
+        return {
+          'owner_name': val('owner_name').isEmpty ? null : val('owner_name'),
+          'phone': val('phone'),
+          'property_description': val('property_description').isEmpty ? null : val('property_description'),
+          'locality': val('locality').isEmpty ? null : val('locality'),
+          'bhk': val('bhk').isEmpty ? null : val('bhk'),
+          'sqft': val('sqft').isEmpty ? null : val('sqft'),
+          'price_text': val('price_text').isEmpty ? null : val('price_text'),
+          'remarks': val('remarks').isEmpty ? null : val('remarks'),
+          'import_batch': label,
+          'import_source': 'app_paste_import',
+          'acquisition_status': 'New Data',
+          'consent_status': 'unknown',
+        };
+      }).toList();
+
+      if (toInsert.isNotEmpty) {
+        await crm.from('acquisition_contacts').insert(toInsert);
+      }
+      await crm.from('import_batches').insert({
+        'batch_label': label,
+        'total_rows': _rows.length,
+        'inserted_rows': toInsert.length,
+        'duplicate_rows': _duplicateRows.length,
+        'invalid_rows': _invalidRows.length,
+        'column_mapping': _mapping.map((k, v) => MapEntry(k, v)),
+        'invalid_row_report': {
+          'invalid_row_indexes': _invalidRows.take(200).toList(),
+          'duplicate_row_indexes': _duplicateRows.take(200).toList(),
+        },
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported ${toInsert.length} new leads (skipped ${_duplicateRows.length} duplicates, ${_invalidRows.length} invalid)')));
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar('Import Leads'),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Copy rows (with a header row) from Google Sheets or Excel, then paste them below. '
+            'Existing phone numbers are automatically skipped — nothing gets imported twice.',
+            style: TextStyle(fontSize: 12.5, color: textMuted),
+          ),
+          const SizedBox(height: 12),
+          TextField(controller: _labelCtrl, decoration: const InputDecoration(labelText: 'Batch label', border: OutlineInputBorder(), isDense: true)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _pasteCtrl,
+            maxLines: 8,
+            decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Paste CSV/TSV data here, first row = column headers'),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(onPressed: _parse, child: const Text('Preview & map columns')),
+          ),
+          if (_parsed) ...[
+            const SizedBox(height: 16),
+            Text('${_rows.length} data rows detected, ${_headers.length} columns', style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            ..._acqImportFields.map((f) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: DropdownButtonFormField<int?>(
+                    value: _mapping[f],
+                    decoration: InputDecoration(labelText: f == 'phone' ? 'phone *' : f, isDense: true, border: const OutlineInputBorder()),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('(not mapped)')),
+                      ..._headers.asMap().entries.map((e) => DropdownMenuItem<int?>(value: e.key, child: Text(e.value))),
+                    ],
+                    onChanged: (v) => setState(() => _mapping[f] = v),
+                  ),
+                )),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(onPressed: _importing ? null : _checkDuplicates, child: const Text('Check duplicates & validate')),
+            ),
+            if (_checked) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xFFF0FDF4), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFBBF7D0))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('New & valid: ${_validNewRows.length}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text('Duplicates (already in database): ${_duplicateRows.length}', style: const TextStyle(color: textMuted)),
+                  Text('Invalid (no phone number): ${_invalidRows.length}', style: const TextStyle(color: textMuted)),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                  onPressed: (_importing || _validNewRows.isEmpty) ? null : _import,
+                  child: _importing
+                      ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : Text('Import ${_validNewRows.length} new leads'),
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
     );
   }
 }
