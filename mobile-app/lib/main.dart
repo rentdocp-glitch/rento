@@ -939,6 +939,18 @@ const acquisitionStatuses = [
   'Converted', 'Not Interested', 'Invalid Number', 'Do Not Contact',
 ];
 
+/// First-touch WhatsApp message for a scraped owner lead. Leads with the
+/// real reason they need us (a rent/leave-license agreement is a legal
+/// requirement for every rented-out flat) rather than a cold sales pitch —
+/// both more honest and more likely to convert.
+String acquisitionOutreachMessage(Map<String, dynamic> row) {
+  final name = (row['owner_name']?.toString().trim().isNotEmpty ?? false) ? row['owner_name'].toString().split(' ').first : '';
+  final locality = row['locality']?.toString().trim() ?? '';
+  final greeting = name.isEmpty ? 'Namaste' : 'Namaste $name ji';
+  final where = locality.isEmpty ? 'aapki property' : 'aapki property ($locality)';
+  return '$greeting, Doorstep Rent Agreement Service (Pune) se. $where rent pe dikhi, isliye bata rahe hain — tenant ke saath Rent/Leave-License Agreement banwana kanoonan zaroori hota hai. Hum ghar baithe (doorstep), same-day agreement bana dete hain, bina office jaye. Agar abhi tenant finalize hua ho ya ho raha ho to WhatsApp par bata dijiye, hum details bhej dete hain.';
+}
+
 class AcquisitionScreen extends StatefulWidget {
   const AcquisitionScreen({super.key});
   @override
@@ -1102,7 +1114,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                   const SizedBox(width: 10),
                   WhatsAppActionButton(
                     phone: row['phone']?.toString(),
-                    message: 'Hi, this is Doorstep Rent Agreement Service regarding your property${(row['locality']?.toString() ?? '').isEmpty ? '' : ' in ${row['locality']}'}.',
+                    message: acquisitionOutreachMessage(row),
                   ),
                 ],
               ),
@@ -1151,7 +1163,13 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: topBar('Acquisition Contacts'),
+      appBar: topBar('Acquisition Contacts', actions: [
+        IconButton(
+          icon: const Icon(Icons.rocket_launch_outlined, color: Colors.white),
+          tooltip: "Start today's outreach queue",
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OutreachQueueScreen())).then((_) => _load()),
+        ),
+      ]),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
@@ -1194,7 +1212,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                 onTap: () => _openDetail(row),
                                 trailingTop: GestureDetector(onTap: () => _changeStatus(row), child: StatusPill(row['acquisition_status']?.toString() ?? 'New Data')),
                                 trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  WhatsAppActionButton(phone: row['phone']?.toString(), message: 'Hi, this is Doorstep Rent Agreement Service.'),
+                                  WhatsAppActionButton(phone: row['phone']?.toString(), message: acquisitionOutreachMessage(row)),
                                 ]),
                               );
                             },
@@ -1203,6 +1221,160 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// Guided daily outreach for acquisition_contacts: oldest untouched "New
+/// Data" / "Follow-up" leads first, a sensible daily cap so one WhatsApp
+/// number doesn't send so many near-identical messages in a day that
+/// WhatsApp flags it, and one tap per contact (WhatsApp -> auto-marks
+/// Campaign Sent, or Skip / Not Interested / Invalid Number).
+class OutreachQueueScreen extends StatefulWidget {
+  const OutreachQueueScreen({super.key});
+  @override
+  State<OutreachQueueScreen> createState() => _OutreachQueueScreenState();
+}
+
+class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
+  static const int dailyCap = 50;
+  List<Map<String, dynamic>> _queue = [];
+  int _index = 0;
+  int _sentToday = 0;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final data = await crm
+          .from('acquisition_contacts')
+          .select()
+          .inFilter('acquisition_status', ['New Data', 'Follow-up'])
+          .order('created_at', ascending: true)
+          .limit(dailyCap);
+      setState(() {
+        _queue = List<Map<String, dynamic>>.from(data);
+        _index = 0;
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() => _loading = false);
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Future<void> _setStatusAndAdvance(String status) async {
+    if (_index >= _queue.length) return;
+    final row = _queue[_index];
+    try {
+      await crm.from('acquisition_contacts').update({'acquisition_status': status}).eq('id', row['id']);
+    } catch (e) {
+      if (mounted) _showError(context, e);
+      return;
+    }
+    if (status == 'Campaign Sent') _sentToday++;
+    setState(() => _index++);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final done = _index >= _queue.length;
+    final row = done ? null : _queue[_index];
+    return Scaffold(
+      appBar: topBar("Today's Outreach"),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _queue.isEmpty
+              ? const _EmptyState(icon: Icons.task_alt, text: 'No new contacts waiting — sab caught up hai!')
+              : Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LinearProgressIndicator(value: _queue.isEmpty ? 0 : _index / _queue.length, color: brandBlue),
+                      const SizedBox(height: 6),
+                      Text('${_index.clamp(0, _queue.length)} / ${_queue.length} today  ·  $_sentToday sent', style: const TextStyle(color: textMuted, fontSize: 12)),
+                      const SizedBox(height: 16),
+                      if (done)
+                        Expanded(
+                          child: Center(
+                            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                              const Icon(Icons.celebration, color: brandBlue, size: 48),
+                              const SizedBox(height: 12),
+                              Text('Aaj ka outreach batch complete! ($_sentToday sent)', textAlign: TextAlign.center),
+                              const SizedBox(height: 16),
+                              OutlinedButton(onPressed: _load, child: const Text('Check for more')),
+                            ]),
+                          ),
+                        )
+                      else
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(row!['owner_name']?.toString().trim().isNotEmpty == true ? row['owner_name'].toString() : 'No name on record', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                                    const SizedBox(height: 4),
+                                    Text(row['phone']?.toString() ?? '', style: const TextStyle(color: textMuted)),
+                                    const SizedBox(height: 10),
+                                    if ((row['locality']?.toString() ?? '').isNotEmpty) Text('📍 ${row['locality']}'),
+                                    if ((row['bhk']?.toString() ?? '').isNotEmpty || (row['price_text']?.toString() ?? '').isNotEmpty)
+                                      Padding(padding: const EdgeInsets.only(top: 4), child: Text([row['bhk'], row['price_text']].where((e) => (e?.toString() ?? '').isNotEmpty).join(' · '))),
+                                    if ((row['property_description']?.toString() ?? '').isNotEmpty)
+                                      Padding(padding: const EdgeInsets.only(top: 8), child: Text(row['property_description'].toString(), style: const TextStyle(color: textMuted, fontSize: 13))),
+                                    const SizedBox(height: 16),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: FilledButton.icon(
+                                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF25D366)),
+                                        icon: const Icon(Icons.message, color: Colors.white),
+                                        label: const Text('Open WhatsApp & Next', style: TextStyle(color: Colors.white)),
+                                        onPressed: () async {
+                                          final phone = row['phone']?.toString();
+                                          if (phone == null || phone.isEmpty) {
+                                            _showError(context, 'No phone number.');
+                                            return;
+                                          }
+                                          final result = await openWhatsAppChat(recipientPhone: phone, message: acquisitionOutreachMessage(row));
+                                          if (result == WhatsAppOpenResult.failed || result == WhatsAppOpenResult.invalidNumber) {
+                                            if (mounted) _showError(context, 'Could not open WhatsApp for this number.');
+                                            return;
+                                          }
+                                          _setStatusAndAdvance('Campaign Sent');
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Expanded(child: OutlinedButton(onPressed: () => _setStatusAndAdvance('Not Interested'), child: const Text('Not Interested'))),
+                                        const SizedBox(width: 8),
+                                        Expanded(child: OutlinedButton(onPressed: () => _setStatusAndAdvance('Invalid Number'), child: const Text('Invalid No.'))),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: TextButton(onPressed: () => setState(() => _index++), child: const Text('Skip for now')),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
     );
   }
 }
