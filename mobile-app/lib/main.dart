@@ -732,6 +732,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
   bool _loading = true;
   String _query = '';
   String _typeFilter = 'All';
+  // Guards against a duplicate record being created if the user re-opens
+  // the add sheet (e.g. taps the FAB again) while the previous save is
+  // still in flight. See business_logic_test.dart's note on this pattern.
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -762,6 +766,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   Future<void> _customerSheet({Map<String, dynamic>? existing}) async {
+    if (_submitting) return;
     final name = TextEditingController(text: existing?['full_name']?.toString() ?? '');
     final mobile = TextEditingController(text: existing?['mobile']?.toString() ?? '');
     final locality = TextEditingController(text: existing?['locality']?.toString() ?? '');
@@ -832,6 +837,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
         'address': address.text.trim(),
         'customer_type': type,
       };
+      _submitting = true;
       try {
         if (existing == null) {
           await crm.from('customers').insert(payload);
@@ -841,6 +847,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
+      } finally {
+        _submitting = false;
       }
     }
   }
@@ -921,6 +929,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
   bool _loading = true;
   String _query = '';
   String _statusFilter = 'All';
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -954,6 +963,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
   }
 
   Future<void> _leadSheet({Map<String, dynamic>? existing}) async {
+    if (_submitting) return;
     String leadType = existing?['lead_type']?.toString() ?? 'tenant';
     final remarks = TextEditingController(text: existing?['remarks']?.toString() ?? '');
     final source = TextEditingController(text: existing?['source']?.toString() ?? '');
@@ -1009,6 +1019,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
         'remarks': remarks.text.trim(),
         'followup_date': followup?.toIso8601String().substring(0, 10),
       };
+      _submitting = true;
       try {
         if (existing == null) {
           await crm.from('leads').insert({...payload, 'status': 'New'});
@@ -1018,6 +1029,8 @@ class _LeadsScreenState extends State<LeadsScreen> {
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
+      } finally {
+        _submitting = false;
       }
     }
   }
@@ -1123,6 +1136,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
   bool _loading = true;
   String _query = '';
   String _filter = 'All';
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -1177,6 +1191,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
   }
 
   Future<void> _agreementSheet({Map<String, dynamic>? existing}) async {
+    if (_submitting) return;
     final number = TextEditingController(text: existing?['agreement_number']?.toString() ?? '');
     final rent = TextEditingController(text: existing?['monthly_rent']?.toString() ?? '');
     final deposit = TextEditingController(text: existing?['security_deposit']?.toString() ?? '');
@@ -1245,6 +1260,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
         'start_date': startDate?.toIso8601String().substring(0, 10),
         'end_date': endDate?.toIso8601String().substring(0, 10),
       };
+      _submitting = true;
       try {
         if (existing == null) {
           await crm.from('agreements').insert({...payload, 'status': 'New Enquiry'});
@@ -1254,6 +1270,8 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
+      } finally {
+        _submitting = false;
       }
     }
   }
@@ -1373,6 +1391,7 @@ class _TasksScreenState extends State<TasksScreen> {
   bool _loading = true;
   String _query = '';
   String _filter = 'All';
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -1432,6 +1451,7 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   Future<void> _taskSheet({Map<String, dynamic>? existing}) async {
+    if (_submitting) return;
     final title = TextEditingController(text: existing?['title']?.toString() ?? '');
     DateTime? due = existing?['due_date'] != null ? DateTime.tryParse(existing!['due_date'].toString()) : null;
     String priority = existing?['priority']?.toString() ?? 'medium';
@@ -1494,6 +1514,7 @@ class _TasksScreenState extends State<TasksScreen> {
     );
     if (ok == true) {
       final payload = {'title': title.text.trim(), 'due_date': due?.toIso8601String().substring(0, 10), 'priority': priority};
+      _submitting = true;
       try {
         if (existing == null) {
           await crm.from('tasks').insert({...payload, 'status': 'open'});
@@ -1503,6 +1524,8 @@ class _TasksScreenState extends State<TasksScreen> {
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
+      } finally {
+        _submitting = false;
       }
     }
   }
@@ -1607,6 +1630,7 @@ class PaymentsScreen extends StatefulWidget {
 class _PaymentsScreenState extends State<PaymentsScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -1628,6 +1652,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   }
 
   Future<void> _paymentSheet({Map<String, dynamic>? existing}) async {
+    if (_submitting) return;
     final amount = TextEditingController(text: existing?['amount']?.toString() ?? '');
     final ref = TextEditingController(text: existing?['transaction_reference']?.toString() ?? '');
     String method = existing?['payment_method']?.toString() ?? 'cash';
@@ -1678,7 +1703,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   child: FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: brandBlue),
                     onPressed: () {
-                      if (double.tryParse(amount.text.trim()) == null) {
+                      if (parsePositiveAmount(amount.text) == null) {
                         ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a valid amount')));
                         return;
                       }
@@ -1701,6 +1726,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
         'payment_status': status,
         'transaction_reference': ref.text.trim(),
       };
+      _submitting = true;
       try {
         if (existing == null) {
           await crm.from('payments').insert(payload);
@@ -1710,6 +1736,8 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
+      } finally {
+        _submitting = false;
       }
     }
   }
@@ -1767,6 +1795,7 @@ class ExpensesScreen extends StatefulWidget {
 class _ExpensesScreenState extends State<ExpensesScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -1788,6 +1817,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   }
 
   Future<void> _expenseSheet({Map<String, dynamic>? existing}) async {
+    if (_submitting) return;
     final category = TextEditingController(text: existing?['category']?.toString() ?? '');
     final desc = TextEditingController(text: existing?['description']?.toString() ?? '');
     final amount = TextEditingController(text: existing?['amount']?.toString() ?? '');
@@ -1814,7 +1844,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 child: FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: brandBlue),
                   onPressed: () {
-                    if (category.text.trim().isEmpty || double.tryParse(amount.text.trim()) == null) {
+                    if (category.text.trim().isEmpty || parsePositiveAmount(amount.text) == null) {
                       ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a category and a valid amount')));
                       return;
                     }
@@ -1831,6 +1861,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     );
     if (ok == true) {
       final payload = {'category': category.text.trim(), 'description': desc.text.trim(), 'amount': double.tryParse(amount.text.trim()) ?? 0};
+      _submitting = true;
       try {
         if (existing == null) {
           await crm.from('expenses').insert(payload);
@@ -1840,6 +1871,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
+      } finally {
+        _submitting = false;
       }
     }
   }

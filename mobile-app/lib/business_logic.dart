@@ -69,3 +69,17 @@ bool matchesSearch(String query, Iterable<String?> fields) {
   final q = query.toLowerCase();
   return fields.any((f) => (f ?? '').toLowerCase().contains(q));
 }
+
+/// Parses a money amount typed into a form field and validates it is a
+/// real, strictly-positive number. Used by Payments and Expenses before
+/// saving a record — a QA pass on 06-Dec-2026 found both screens only
+/// checked `double.tryParse(...) == null`, which let a blank-looking
+/// amount like "0" or "-500" through as a "valid" payment/expense and
+/// corrupt the Dashboard's financial totals. Returns null for anything
+/// that isn't a real positive number (unparsable, zero, or negative) so
+/// the caller can show one consistent "Enter a valid amount" message.
+double? parsePositiveAmount(String text) {
+  final value = double.tryParse(text.trim());
+  if (value == null || value <= 0) return null;
+  return value;
+}

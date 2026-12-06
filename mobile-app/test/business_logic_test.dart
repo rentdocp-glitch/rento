@@ -136,6 +136,31 @@ void main() {
     });
   });
 
+  group('parsePositiveAmount', () {
+    test('accepts a normal positive amount', () {
+      expect(parsePositiveAmount('1500'), 1500);
+      expect(parsePositiveAmount('1500.50'), 1500.50);
+    });
+
+    test('trims surrounding whitespace', () {
+      expect(parsePositiveAmount('  2000  '), 2000);
+    });
+
+    test('rejects zero — a QA finding: this used to be accepted as "valid"', () {
+      expect(parsePositiveAmount('0'), isNull);
+    });
+
+    test('rejects a negative amount — a QA finding: this used to be accepted as "valid"', () {
+      expect(parsePositiveAmount('-500'), isNull);
+    });
+
+    test('rejects empty or non-numeric text', () {
+      expect(parsePositiveAmount(''), isNull);
+      expect(parsePositiveAmount('   '), isNull);
+      expect(parsePositiveAmount('abc'), isNull);
+    });
+  });
+
   group('matchesSearch', () {
     test('empty query matches everything', () {
       expect(matchesSearch('', ['Ramesh Kulkarni']), isTrue);
