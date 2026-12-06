@@ -1853,6 +1853,200 @@ Future<Map<String, dynamic>?> _pickCustomerSheet(BuildContext context, {required
   );
 }
 
+// ---------------- PROPERTIES ----------------
+
+class PropertiesScreen extends StatefulWidget {
+  const PropertiesScreen({super.key});
+  @override
+  State<PropertiesScreen> createState() => _PropertiesScreenState();
+}
+
+class _PropertiesScreenState extends State<PropertiesScreen> {
+  List<Map<String, dynamic>> _rows = [];
+  bool _loading = true;
+  String _query = '';
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    if (_query.isEmpty) return _rows;
+    final q = _query.toLowerCase();
+    return _rows.where((p) {
+      final owner = p['owner'] as Map<String, dynamic>?;
+      return (p['locality']?.toString().toLowerCase().contains(q) ?? false) ||
+          (p['full_address']?.toString().toLowerCase().contains(q) ?? false) ||
+          (p['society_name']?.toString().toLowerCase().contains(q) ?? false) ||
+          (owner?['full_name']?.toString().toLowerCase().contains(q) ?? false);
+    }).toList();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      final data = await crm.from('properties').select('*, owner:owner_id(full_name, mobile)').order('created_at', ascending: false).limit(300);
+      setState(() {
+        _rows = List<Map<String, dynamic>>.from(data);
+        _loading = false;
+      });
+    } catch (e) {
+      setState(() => _loading = false);
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Future<void> _propertySheet({Map<String, dynamic>? existing}) async {
+    if (_submitting) return;
+    final locality = TextEditingController(text: existing?['locality']?.toString() ?? '');
+    final address = TextEditingController(text: existing?['full_address']?.toString() ?? '');
+    final society = TextEditingController(text: existing?['society_name']?.toString() ?? '');
+    final rent = TextEditingController(text: existing?['monthly_rent']?.toString() ?? '');
+    Map<String, dynamic>? selectedOwner = existing?['owner'] is Map ? {'id': existing!['owner_id'], ...(existing['owner'] as Map)} : null;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(existing == null ? 'Add Property' : 'Edit Property', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.home_outlined, size: 16),
+                  label: Text(selectedOwner == null ? 'Select Owner' : 'Owner: ${selectedOwner!['full_name'] ?? ''}'),
+                  onPressed: () async {
+                    final picked = await _pickCustomerSheet(ctx, roleLabel: 'Owner', customerType: 'owner');
+                    if (picked != null) setSheet(() => selectedOwner = picked);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: locality, decoration: const InputDecoration(labelText: 'Locality', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: society, decoration: const InputDecoration(labelText: 'Society / building name (optional)', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: address, decoration: const InputDecoration(labelText: 'Flat / address details', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: rent, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Expected monthly rent (optional)', border: OutlineInputBorder())),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    onPressed: () {
+                      if (locality.text.trim().isEmpty && address.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter at least a locality or address')));
+                        return;
+                      }
+                      Navigator.pop(ctx, true);
+                    },
+                    child: const Text('Save'),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok == true) {
+      _submitting = true;
+      try {
+        final payload = {
+          'owner_id': selectedOwner?['id'],
+          'locality': locality.text.trim().isEmpty ? null : locality.text.trim(),
+          'society_name': society.text.trim().isEmpty ? null : society.text.trim(),
+          'full_address': address.text.trim().isEmpty ? null : address.text.trim(),
+          'monthly_rent': double.tryParse(rent.text.trim()),
+        };
+        if (existing == null) {
+          await crm.from('properties').insert(payload);
+        } else {
+          await crm.from('properties').update(payload).eq('id', existing['id']);
+        }
+        _load();
+      } catch (e) {
+        if (mounted) _showError(context, e);
+      } finally {
+        _submitting = false;
+      }
+    }
+  }
+
+  Future<void> _deleteProperty(Map<String, dynamic> p) async {
+    if (!await confirmDelete(context, 'property')) return;
+    try {
+      await crm.from('properties').delete().eq('id', p['id']);
+      _load();
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    return Scaffold(
+      appBar: topBar('Properties'),
+      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _propertySheet(), child: const Icon(Icons.add, color: Colors.white)),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: Column(
+                children: [
+                  AppSearchField(hint: 'Search locality, society, address or owner', onChanged: (v) => setState(() => _query = v)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? const _EmptyState(icon: Icons.apartment_outlined, text: 'No properties yet. Tap + to add one.')
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(top: 4, bottom: 90),
+                            itemCount: visible.length,
+                            itemBuilder: (context, i) {
+                              final p = visible[i];
+                              final owner = p['owner'] as Map<String, dynamic>?;
+                              final rent = (p['monthly_rent'] as num?)?.toDouble() ?? 0;
+                              final subtitleParts = [
+                                if (p['society_name'] != null) p['society_name'].toString(),
+                                if (owner?['full_name'] != null) 'Owner: ${owner!['full_name']}',
+                                if (rent > 0) '${currency.format(rent)}/month',
+                              ];
+                              return ListRowCard(
+                                leading: InitialAvatar(text: p['locality']?.toString() ?? 'P', color: brandBlue),
+                                title: p['locality']?.toString() ?? (p['full_address']?.toString() ?? 'Property'),
+                                subtitle: subtitleParts.isEmpty ? null : subtitleParts.join(' · '),
+                                onTap: () => _propertySheet(existing: p),
+                                trailingBottom: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    WhatsAppActionButton(
+                                      phone: owner?['mobile']?.toString(),
+                                      message: owner == null ? null : 'Hi ${owner['full_name'] ?? ''}, this is Doorstep Rent Agreement Service, regarding your property${p['locality'] != null ? ' in ${p['locality']}' : ''}.',
+                                      tooltip: owner == null ? 'No owner linked to this property' : 'Message owner on WhatsApp',
+                                    ),
+                                    RecordMenu(onEdit: () => _propertySheet(existing: p), onDelete: () => _deleteProperty(p)),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
 // ---------------- TASKS ----------------
 
 class TasksScreen extends StatefulWidget {
@@ -3127,6 +3321,7 @@ class MoreScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.only(top: 12, bottom: 24),
         children: [
+          tile(Icons.apartment_outlined, 'Properties', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PropertiesScreen()))),
           tile(Icons.contacts_outlined, 'Acquisition Contacts', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
           tile(Icons.task_alt, 'Tasks', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
           tile(Icons.payments, 'Payments', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentsScreen()))),
