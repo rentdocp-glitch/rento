@@ -1230,7 +1230,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
       final q = _query.trim();
       if (q.isNotEmpty) {
         final like = '%$q%';
-        builder = builder.or('owner_name.ilike.$like,phone.ilike.$like,locality.ilike.$like,property_description.ilike.$like');
+        builder = builder.or('owner_name.ilike.$like,phone.ilike.$like,locality.ilike.$like,property_description.ilike.$like,society_name.ilike.$like,road.ilike.$like,pincode.ilike.$like');
       }
       final countBuilder = countFilter.count(CountOption.exact);
       final data = await builder.order('created_at', ascending: false).limit(_pageLimit);
@@ -1374,8 +1374,15 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
               const SizedBox(height: 4),
               Text(row['phone']?.toString() ?? '', style: const TextStyle(color: textMuted)),
               const SizedBox(height: 12),
+              if ((row['property_type']?.toString() ?? '').isNotEmpty) _detailLine('Property type', row['property_type'].toString()),
+              if ((row['society_name']?.toString() ?? '').isNotEmpty) _detailLine('Society', row['society_name'].toString()),
+              if ((row['flat_no']?.toString() ?? '').isNotEmpty || (row['floor']?.toString() ?? '').isNotEmpty)
+                _detailLine('Flat / floor', [row['flat_no'], row['floor']].where((e) => (e?.toString() ?? '').isNotEmpty).join(' / ')),
+              if ((row['road']?.toString() ?? '').isNotEmpty) _detailLine('Road', row['road'].toString()),
               if ((row['property_description']?.toString() ?? '').isNotEmpty) _detailLine('Property', row['property_description'].toString()),
               if ((row['locality']?.toString() ?? '').isNotEmpty) _detailLine('Locality', row['locality'].toString()),
+              if ((row['pincode']?.toString() ?? '').isNotEmpty) _detailLine('Pincode', row['pincode'].toString()),
+              if ((row['sqft']?.toString() ?? '').isNotEmpty) _detailLine('Square feet', row['sqft'].toString()),
               if ((row['bhk']?.toString() ?? '').isNotEmpty) _detailLine('BHK', row['bhk'].toString()),
               if ((row['price_text']?.toString() ?? '').isNotEmpty) _detailLine('Price', row['price_text'].toString()),
               if ((row['remarks']?.toString() ?? '').isNotEmpty) _detailLine('Remarks', row['remarks'].toString()),
@@ -1573,10 +1580,17 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                             itemBuilder: (context, i) {
                               final row = _rows[i];
                               final name = row['owner_name']?.toString().trim();
+                              final isCommercial = row['property_type']?.toString() == 'Commercial';
+                              final sqftText = (row['sqft']?.toString() ?? '').isNotEmpty ? '${row['sqft']} sqft' : null;
                               return ListRowCard(
                                 leading: InitialAvatar(text: (name?.isNotEmpty ?? false) ? name! : (row['phone']?.toString() ?? '?')),
                                 title: (name?.isNotEmpty ?? false) ? name! : 'No name · ${row['phone'] ?? ''}',
-                                subtitle: [row['locality'], row['bhk'], row['price_text']].where((e) => (e?.toString() ?? '').isNotEmpty).join(' · '),
+                                subtitle: [
+                                  if (isCommercial) 'Commercial',
+                                  row['locality'],
+                                  sqftText ?? row['bhk'],
+                                  row['price_text'],
+                                ].where((e) => (e?.toString() ?? '').isNotEmpty).join(' · '),
                                 onTap: () => _openDetail(row),
                                 trailingTop: GestureDetector(onTap: () => _changeStatus(row), child: StatusPill(row['acquisition_status']?.toString() ?? 'New Data')),
                                 trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1634,18 +1648,25 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
     if (_submitting) return;
     final name = TextEditingController();
     final phone = TextEditingController();
+    final society = TextEditingController();
+    final flatNo = TextEditingController();
+    final floor = TextEditingController();
+    final road = TextEditingController();
     final locality = TextEditingController();
-    final property = TextEditingController();
+    final pincode = TextEditingController();
+    final sqft = TextEditingController();
     final bhk = TextEditingController();
     final price = TextEditingController();
     final remarks = TextEditingController();
+    String propertyType = 'Residential';
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
         child: SingleChildScrollView(
-          child: Column(
+          child: StatefulBuilder(builder: (ctx, setModalState) {
+            return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1656,20 +1677,61 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
               TextField(controller: name, decoration: const InputDecoration(labelText: 'Owner / contact name', border: OutlineInputBorder())),
               const SizedBox(height: 10),
               TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number *', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: locality, decoration: const InputDecoration(labelText: 'Locality / area', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: property, decoration: const InputDecoration(labelText: 'Property description', border: OutlineInputBorder()), maxLines: 2),
+              const SizedBox(height: 14),
+              // Residential vs Commercial — most leads are residential, but the
+              // owner does occasionally get commercial property enquiries too.
+              const Text('Property type', style: TextStyle(fontSize: 12.5, color: textMuted)),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  ChoiceChip(
+                    label: const Text('Residential'),
+                    selected: propertyType == 'Residential',
+                    onSelected: (_) => setModalState(() => propertyType = 'Residential'),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('Commercial'),
+                    selected: propertyType == 'Commercial',
+                    onSelected: (_) => setModalState(() => propertyType = 'Commercial'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text('Property address', style: TextStyle(fontSize: 12.5, color: textMuted)),
+              const SizedBox(height: 6),
+              TextField(controller: society, decoration: const InputDecoration(labelText: 'Society / building name', border: OutlineInputBorder())),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(child: TextField(controller: bhk, decoration: const InputDecoration(labelText: 'BHK', border: OutlineInputBorder()))),
+                  Expanded(child: TextField(controller: flatNo, decoration: const InputDecoration(labelText: 'Flat no.', border: OutlineInputBorder()))),
                   const SizedBox(width: 10),
-                  Expanded(child: TextField(controller: price, decoration: const InputDecoration(labelText: 'Price', border: OutlineInputBorder()))),
+                  Expanded(child: TextField(controller: floor, decoration: const InputDecoration(labelText: 'Floor', border: OutlineInputBorder()))),
                 ],
               ),
               const SizedBox(height: 10),
-              TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder()), maxLines: 2),
+              TextField(controller: road, decoration: const InputDecoration(labelText: 'Road', border: OutlineInputBorder())),
+              const SizedBox(height: 10),
+              TextField(controller: locality, decoration: const InputDecoration(labelText: 'Locality / area', border: OutlineInputBorder())),
+              const SizedBox(height: 10),
+              TextField(controller: pincode, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Pincode', border: OutlineInputBorder())),
+              const SizedBox(height: 14),
+              const Text('Property details', style: TextStyle(fontSize: 12.5, color: textMuted)),
+              const SizedBox(height: 6),
+              // Square feet matters more for this business (deposit/rent/tenure
+              // depend on it) than BHK, so it comes first and BHK is marked
+              // optional, per the owner's own description of the business.
+              Row(
+                children: [
+                  Expanded(child: TextField(controller: sqft, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Square feet', border: OutlineInputBorder()))),
+                  const SizedBox(width: 10),
+                  Expanded(child: TextField(controller: bhk, decoration: const InputDecoration(labelText: 'BHK (optional)', border: OutlineInputBorder()))),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(controller: price, decoration: const InputDecoration(labelText: 'Rent / price', border: OutlineInputBorder())),
+              const SizedBox(height: 10),
+              TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks (deposit, tenure, etc.)', border: OutlineInputBorder()), maxLines: 2),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
@@ -1687,7 +1749,8 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
               ),
               const SizedBox(height: 16),
             ],
-          ),
+            );
+          }),
         ),
       ),
     );
@@ -1697,8 +1760,14 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
         await crm.from('acquisition_contacts').insert({
           'owner_name': name.text.trim().isEmpty ? null : name.text.trim(),
           'phone': phone.text.trim(),
+          'property_type': propertyType,
+          'society_name': society.text.trim().isEmpty ? null : society.text.trim(),
+          'flat_no': flatNo.text.trim().isEmpty ? null : flatNo.text.trim(),
+          'floor': floor.text.trim().isEmpty ? null : floor.text.trim(),
+          'road': road.text.trim().isEmpty ? null : road.text.trim(),
           'locality': locality.text.trim().isEmpty ? null : locality.text.trim(),
-          'property_description': property.text.trim().isEmpty ? null : property.text.trim(),
+          'pincode': pincode.text.trim().isEmpty ? null : pincode.text.trim(),
+          'sqft': sqft.text.trim().isEmpty ? null : sqft.text.trim(),
           'bhk': bhk.text.trim().isEmpty ? null : bhk.text.trim(),
           'price_text': price.text.trim().isEmpty ? null : price.text.trim(),
           'remarks': remarks.text.trim().isEmpty ? null : remarks.text.trim(),
@@ -4431,7 +4500,10 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
 // Android permission and nothing untested on a real device). The owner can
 // select+copy rows straight out of Google Sheets/Excel and paste them here.
 
-const _acqImportFields = ['owner_name', 'phone', 'property_description', 'locality', 'bhk', 'sqft', 'price_text', 'remarks'];
+const _acqImportFields = [
+  'owner_name', 'phone', 'property_type', 'society_name', 'flat_no', 'floor', 'road',
+  'property_description', 'locality', 'pincode', 'bhk', 'sqft', 'price_text', 'remarks',
+];
 
 class AcquisitionImportScreen extends StatefulWidget {
   const AcquisitionImportScreen({super.key});
@@ -4530,8 +4602,14 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
         return {
           'owner_name': val('owner_name').isEmpty ? null : val('owner_name'),
           'phone': val('phone'),
+          'property_type': val('property_type').isEmpty ? 'Residential' : val('property_type'),
+          'society_name': val('society_name').isEmpty ? null : val('society_name'),
+          'flat_no': val('flat_no').isEmpty ? null : val('flat_no'),
+          'floor': val('floor').isEmpty ? null : val('floor'),
+          'road': val('road').isEmpty ? null : val('road'),
           'property_description': val('property_description').isEmpty ? null : val('property_description'),
           'locality': val('locality').isEmpty ? null : val('locality'),
+          'pincode': val('pincode').isEmpty ? null : val('pincode'),
           'bhk': val('bhk').isEmpty ? null : val('bhk'),
           'sqft': val('sqft').isEmpty ? null : val('sqft'),
           'price_text': val('price_text').isEmpty ? null : val('price_text'),
