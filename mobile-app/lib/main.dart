@@ -1289,7 +1289,28 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                 onTap: () => _openDetail(row),
                                 trailingTop: GestureDetector(onTap: () => _changeStatus(row), child: StatusPill(row['acquisition_status']?.toString() ?? 'New Data')),
                                 trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  WhatsAppActionButton(phone: row['phone']?.toString(), message: acquisitionOutreachMessage(row)),
+                                  WhatsAppActionButton(
+                                    phone: row['phone']?.toString(),
+                                    message: acquisitionOutreachMessage(row),
+                                    onOpened: () async {
+                                      final nowIso = DateTime.now().toIso8601String();
+                                      try {
+                                        await crm.from('acquisition_contacts').update({
+                                          'acquisition_status': 'Campaign Sent',
+                                          'last_contact_at': nowIso,
+                                        }).eq('id', row['id']);
+                                        if (mounted) {
+                                          setState(() {
+                                            row['acquisition_status'] = 'Campaign Sent';
+                                            row['last_contact_at'] = nowIso;
+                                          });
+                                        }
+                                      } catch (_) {
+                                        // Non-fatal: WhatsApp already opened either way; status just won't
+                                        // auto-update this once if the network call fails.
+                                      }
+                                    },
+                                  ),
                                 ]),
                               );
                             },

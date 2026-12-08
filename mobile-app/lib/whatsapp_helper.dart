@@ -113,11 +113,17 @@ String? normalizeWhatsAppNumber(String raw) {
 /// honestly via a SnackBar — "Opened WhatsApp…", never "Sent" or
 /// "Delivered", since this app has no way to confirm either.
 class WhatsAppActionButton extends StatelessWidget {
-  const WhatsAppActionButton({super.key, required this.phone, this.message, this.tooltip = 'Message on WhatsApp'});
+  const WhatsAppActionButton({super.key, required this.phone, this.message, this.tooltip = 'Message on WhatsApp', this.onOpened});
 
   final String? phone;
   final String? message;
   final String tooltip;
+
+  /// Called after WhatsApp is actually opened (openedBusinessApp or
+  /// openedGeneric only — never on failed/invalidNumber). Callers that
+  /// track "was this contacted" (e.g. Acquisition Contacts) use this to
+  /// stamp a status/last-contacted date; most callers can leave it null.
+  final void Function()? onOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -133,6 +139,9 @@ class WhatsAppActionButton extends StatelessWidget {
           return;
         }
         final result = await openWhatsAppChat(recipientPhone: phone!, message: message);
+        if (result == WhatsAppOpenResult.openedBusinessApp || result == WhatsAppOpenResult.openedGeneric) {
+          onOpened?.call();
+        }
         if (!context.mounted) return;
         final text = switch (result) {
           WhatsAppOpenResult.openedBusinessApp => 'Opened in WhatsApp Business. Nothing is sent until you tap Send there.',
