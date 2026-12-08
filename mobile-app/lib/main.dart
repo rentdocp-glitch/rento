@@ -1383,7 +1383,10 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
     if (_index >= _queue.length) return;
     final row = _queue[_index];
     try {
-      await crm.from('acquisition_contacts').update({'acquisition_status': status}).eq('id', row['id']);
+      await crm.from('acquisition_contacts').update({
+        'acquisition_status': status,
+        if (status == 'Campaign Sent') 'last_contact_at': DateTime.now().toIso8601String(),
+      }).eq('id', row['id']);
     } catch (e) {
       if (mounted) _showError(context, e);
       return;
