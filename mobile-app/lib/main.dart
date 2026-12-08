@@ -1161,6 +1161,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   /// Non-null when the screen was opened from a Dashboard "messaged"
   /// tile: 'today' or 'all'. Overrides _statusFilter until cleared.
   String? _messagedFilter;
+  bool _submitting = false;
   static const _pageLimit = 150;
 
   @override
@@ -1617,7 +1618,105 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                 ],
               ),
             ),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: brandBlue,
+        tooltip: 'Add a single contact manually',
+        onPressed: () => _contactSheet(),
+        child: const Icon(Icons.person_add_alt_1, color: Colors.white),
+      ),
     );
+  }
+
+  /// Adds one acquisition contact by hand — for the odd number that comes
+  /// in by phone call, referral or a board/society visit rather than in a
+  /// bulk CSV import. Goes in with the same "New Data" starting status as
+  /// an imported row, so it flows through the normal WhatsApp/status funnel.
+  Future<void> _contactSheet() async {
+    if (_submitting) return;
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final locality = TextEditingController();
+    final property = TextEditingController();
+    final bhk = TextEditingController();
+    final price = TextEditingController();
+    final remarks = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Add Contact Manually', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              const Text('For a one-off number — a call, referral or society visit.', style: TextStyle(color: textMuted, fontSize: 12.5)),
+              const SizedBox(height: 12),
+              TextField(controller: name, decoration: const InputDecoration(labelText: 'Owner / contact name', border: OutlineInputBorder())),
+              const SizedBox(height: 10),
+              TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone number *', border: OutlineInputBorder())),
+              const SizedBox(height: 10),
+              TextField(controller: locality, decoration: const InputDecoration(labelText: 'Locality / area', border: OutlineInputBorder())),
+              const SizedBox(height: 10),
+              TextField(controller: property, decoration: const InputDecoration(labelText: 'Property description', border: OutlineInputBorder()), maxLines: 2),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: TextField(controller: bhk, decoration: const InputDecoration(labelText: 'BHK', border: OutlineInputBorder()))),
+                  const SizedBox(width: 10),
+                  Expanded(child: TextField(controller: price, decoration: const InputDecoration(labelText: 'Price', border: OutlineInputBorder()))),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder()), maxLines: 2),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                  onPressed: () {
+                    if (phone.text.trim().length < 10) {
+                      ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a valid phone number')));
+                      return;
+                    }
+                    Navigator.pop(ctx, true);
+                  },
+                  child: const Text('Save'),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok == true) {
+      _submitting = true;
+      try {
+        await crm.from('acquisition_contacts').insert({
+          'owner_name': name.text.trim().isEmpty ? null : name.text.trim(),
+          'phone': phone.text.trim(),
+          'locality': locality.text.trim().isEmpty ? null : locality.text.trim(),
+          'property_description': property.text.trim().isEmpty ? null : property.text.trim(),
+          'bhk': bhk.text.trim().isEmpty ? null : bhk.text.trim(),
+          'price_text': price.text.trim().isEmpty ? null : price.text.trim(),
+          'remarks': remarks.text.trim().isEmpty ? null : remarks.text.trim(),
+          'import_batch': 'manual-entry',
+          'import_source': 'Manual (app)',
+          'acquisition_status': 'New Data',
+        });
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Contact added')));
+        }
+        _load();
+      } catch (e) {
+        if (mounted) _showError(context, e);
+      } finally {
+        _submitting = false;
+      }
+    }
   }
 }
 
