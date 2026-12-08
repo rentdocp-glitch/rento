@@ -561,6 +561,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final monthStart = DateTime(DateTime.now().year, DateTime.now().month, 1).toIso8601String().substring(0, 10);
 
       final newAcquisitionContacts = await crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'New Data').count(CountOption.exact);
+      final messagedToday = await crm.from('acquisition_contacts').select('id').gte('last_contact_at', todayStr).count(CountOption.exact);
+      final messagedTotal = await crm.from('acquisition_contacts').select('id').not('last_contact_at', 'is', null).count(CountOption.exact);
       final newLeads = await crm.from('leads').select('id').eq('status', 'New').count(CountOption.exact);
       final followupsToday = await crm.from('leads').select('id').eq('followup_date', todayStr).count(CountOption.exact);
       final overdueTasks = await crm.from('tasks').select('id').eq('status', 'open').lte('due_date', todayStr).count(CountOption.exact);
@@ -597,6 +599,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       setState(() {
         _counts = {
           'New Acquisition Contacts': newAcquisitionContacts.count,
+          'Messaged Today': messagedToday.count,
+          'Total Messaged': messagedTotal.count,
           'New Leads': newLeads.count,
           'Follow-ups Today': followupsToday.count,
           'Overdue Tasks': overdueTasks.count,
@@ -620,6 +624,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   static const _icons = {
     'New Acquisition Contacts': Icons.contacts_outlined,
+    'Messaged Today': Icons.chat_bubble_outline,
+    'Total Messaged': Icons.mark_chat_read_outlined,
     'New Leads': Icons.campaign_outlined,
     'Follow-ups Today': Icons.event_available_outlined,
     'Overdue Tasks': Icons.warning_amber_outlined,
