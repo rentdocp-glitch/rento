@@ -962,7 +962,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
       if (_typeFilter != 'All' && (c['customer_type']?.toString() ?? '') != _typeFilter.toLowerCase()) return false;
       if (_query.isEmpty) return true;
       final q = _query.toLowerCase();
-      return (c['full_name'] ?? '').toString().toLowerCase().contains(q) || (c['mobile'] ?? '').toString().contains(q) || (c['locality'] ?? '').toString().toLowerCase().contains(q);
+      final mobileQ = normalizedPhoneSearchTerm(_query);
+      return (c['full_name'] ?? '').toString().toLowerCase().contains(q) || (c['mobile'] ?? '').toString().contains(mobileQ) || (c['locality'] ?? '').toString().toLowerCase().contains(q);
     }).toList();
   }
 
@@ -1233,7 +1234,15 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
       final q = _query.trim();
       if (q.isNotEmpty) {
         final like = '%$q%';
-        builder = builder.or('owner_name.ilike.$like,phone.ilike.$like,locality.ilike.$like,property_description.ilike.$like,society_name.ilike.$like,road.ilike.$like,pincode.ilike.$like');
+        // Phone numbers are stored as plain digits with no country code
+        // (e.g. "7972833302"), but a number pasted or typed from Contacts/
+        // WhatsApp usually comes as "+91 79728 33302" — spaces and the
+        // country code included. A raw ilike on the typed text would never
+        // match, so search phone using a digits-only, country-code-stripped
+        // version of the query instead; every other field still searches
+        // on the raw text as typed.
+        final phoneLike = '%${normalizedPhoneSearchTerm(q)}%';
+        builder = builder.or('owner_name.ilike.$like,phone.ilike.$phoneLike,locality.ilike.$like,property_description.ilike.$like,society_name.ilike.$like,road.ilike.$like,pincode.ilike.$like');
       }
       final countBuilder = countFilter.count(CountOption.exact);
       final data = await builder.order('created_at', ascending: false).limit(_pageLimit);
@@ -2598,8 +2607,10 @@ Future<Map<String, dynamic>?> _pickCustomerSheet(BuildContext context, {required
           try {
             var builder = crm.from('customers').select('id, full_name, mobile, locality, customer_type');
             if (q.trim().isNotEmpty) {
-              final like = '%${q.trim()}%';
-              builder = builder.or('full_name.ilike.$like,mobile.ilike.$like');
+              final trimmed = q.trim();
+              final like = '%$trimmed%';
+              final mobileLike = '%${normalizedPhoneSearchTerm(trimmed)}%';
+              builder = builder.or('full_name.ilike.$like,mobile.ilike.$mobileLike');
             }
             final data = await builder.order('full_name').limit(30);
             setSheet(() {

@@ -223,6 +223,29 @@ void main() {
     });
   });
 
+  group('normalizedPhoneSearchTerm', () {
+    test('strips "+91" and spaces from a number copied off Contacts/WhatsApp', () {
+      expect(normalizedPhoneSearchTerm('+91 79728 33302'), '7972833302');
+    });
+
+    test('strips a leading trunk "0" the same way', () {
+      expect(normalizedPhoneSearchTerm('09876543210'), '9876543210');
+    });
+
+    test('leaves a plain 10-digit number unchanged', () {
+      expect(normalizedPhoneSearchTerm('7972833302'), '7972833302');
+    });
+
+    test('leaves a partial, still-being-typed digit sequence unchanged', () {
+      expect(normalizedPhoneSearchTerm('797'), '797');
+    });
+
+    test('leaves a name/locality search (no digits) unchanged — never matches every row', () {
+      expect(normalizedPhoneSearchTerm('Pawan'), 'Pawan');
+      expect(normalizedPhoneSearchTerm(''), '');
+    });
+  });
+
   group('computeFeeBreakdown', () {
     test('matches the owner\'s own worked example: ₹29,000 rent, ₹60,000 deposit, 11 months', () {
       final fee = computeFeeBreakdown(yearlyRents: [29000], deposit: 60000, serviceFee: 1000);

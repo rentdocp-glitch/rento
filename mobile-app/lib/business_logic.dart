@@ -98,6 +98,24 @@ double? parsePositiveAmount(String text) {
   return (versionName: m.group(1)!, versionCode: code);
 }
 
+/// Normalizes a typed/pasted phone search query for matching against phone
+/// numbers that are stored as plain 10-digit strings with no country code
+/// (e.g. "7972833302"). A number copied from Contacts or WhatsApp usually
+/// comes as "+91 79728 33302" — spaces and the country code included — which
+/// would never match a raw substring search against the stored digits.
+///
+/// Strips everything but digits, then, if there are more than 10 digits
+/// (a leading country code like 91, or a leading trunk "0"), keeps only the
+/// last 10 — the actual mobile number. A query with no digits at all (a
+/// name or locality search) is returned unchanged, so this only changes
+/// behaviour for phone-like searches.
+String normalizedPhoneSearchTerm(String query) {
+  final digits = query.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.isEmpty) return query;
+  if (digits.length > 10) return digits.substring(digits.length - 10);
+  return digits;
+}
+
 /// A Maharashtra Leave & License rent agreement fee breakdown, as computed
 /// by [computeFeeBreakdown]. All amounts are in rupees, already rounded.
 class FeeBreakdown {
