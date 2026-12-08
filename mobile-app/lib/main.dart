@@ -3963,8 +3963,23 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
 // ---------------- MORE ----------------
 
-class MoreScreen extends StatelessWidget {
+class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
+  @override
+  State<MoreScreen> createState() => _MoreScreenState();
+}
+
+class _MoreScreenState extends State<MoreScreen> {
+  String _versionLabel = '';
+
+  @override
+  void initState() {
+    super.initState();
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) setState(() => _versionLabel = 'App version v${info.version} (build ${info.buildNumber})');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     Widget tile(IconData icon, String label, VoidCallback onTap, {bool danger = false}) {
@@ -4015,6 +4030,9 @@ class MoreScreen extends StatelessWidget {
           tile(Icons.smart_toy_outlined, 'RENTO AI Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsScreen()))),
           const SizedBox(height: 8),
           tile(Icons.logout, 'Log out', () => supabase.auth.signOut(), danger: true),
+          const SizedBox(height: 16),
+          if (_versionLabel.isNotEmpty)
+            Center(child: Text(_versionLabel, style: const TextStyle(color: textMuted, fontSize: 11.5))),
         ],
       ),
     );
