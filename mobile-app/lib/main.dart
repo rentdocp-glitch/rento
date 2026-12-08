@@ -147,12 +147,14 @@ class StatusPill extends StatelessWidget {
 class AppSearchField extends StatelessWidget {
   final String hint;
   final ValueChanged<String> onChanged;
-  const AppSearchField({super.key, required this.hint, required this.onChanged});
+  final TextEditingController? controller;
+  const AppSearchField({super.key, required this.hint, required this.onChanged, this.controller});
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       child: TextField(
+        controller: controller,
         onChanged: onChanged,
         decoration: InputDecoration(
           hintText: hint,
@@ -970,6 +972,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   String _localityFilter = 'All';
   List<String> _localities = ['All'];
   Timer? _debounce;
+  final TextEditingController _searchCtrl = TextEditingController();
   static const _pageLimit = 150;
 
   @override
@@ -997,6 +1000,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -1239,13 +1243,14 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionImportScreen())).then((_) => _load()),
         ),
       ]),
-      body: _loading
+      body: _loading && _rows.isEmpty
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
               child: Column(
                 children: [
-                  AppSearchField(hint: 'Search name, phone, locality or property', onChanged: _onSearchChanged),
+                  AppSearchField(hint: 'Search name, phone, locality or property', controller: _searchCtrl, onChanged: _onSearchChanged),
+                  if (_loading) const LinearProgressIndicator(minHeight: 2),
                   const SizedBox(height: 8),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
