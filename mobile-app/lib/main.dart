@@ -1303,6 +1303,13 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                           setState(() {
                                             row['acquisition_status'] = 'Campaign Sent';
                                             row['last_contact_at'] = nowIso;
+                                            // If we're viewing a specific status tab (e.g. "New Data") that this
+                                            // lead no longer belongs to, drop it from the visible list now --
+                                            // otherwise it sits there with an updated pill but never "moves".
+                                            if (_statusFilter != 'All' && _statusFilter != 'Campaign Sent') {
+                                              _rows.removeWhere((r) => r['id'] == row['id']);
+                                              if (_totalCount > 0) _totalCount--;
+                                            }
                                           });
                                         }
                                       } catch (_) {
