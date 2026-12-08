@@ -58,11 +58,10 @@ Future<AppUpdateInfo?> checkForAppUpdate() async {
     if (res.statusCode != 200) return null;
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final tag = body['tag_name']?.toString() ?? '';
-    // Tag format from CI: v2.8.0+900010
-    final m = RegExp(r'^v?([\d.]+)\+(\d+)$').firstMatch(tag);
-    if (m == null) return null;
-    final remoteName = m.group(1)!;
-    final remoteCode = int.tryParse(m.group(2)!) ?? 0;
+    final parsed = parseReleaseTag(tag);
+    if (parsed == null) return null;
+    final remoteName = parsed.versionName;
+    final remoteCode = parsed.versionCode;
     if (remoteCode <= installedCode) return null;
     final assets = (body['assets'] as List?) ?? [];
     String? apkUrl;
@@ -1945,8 +1944,8 @@ class _LeadsScreenState extends State<LeadsScreen> {
 
   List<Map<String, dynamic>> get _visible {
     if (_followupTodayOnly) {
-      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
-      return _rows.where((l) => (l['followup_date']?.toString() ?? '').startsWith(todayStr)).toList();
+      final now = DateTime.now();
+      return _rows.where((l) => isSameDayAs(l['followup_date']?.toString(), now)).toList();
     }
     return _rows.where((l) {
       if (_statusFilter != 'All' && (l['status']?.toString() ?? '') != _statusFilter) return false;

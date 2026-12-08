@@ -83,3 +83,26 @@ double? parsePositiveAmount(String text) {
   if (value == null || value <= 0) return null;
   return value;
 }
+
+/// Parses a GitHub release tag published by CI in the form
+/// "v<versionName>+<versionCode>" (e.g. "v2.9.0+900012") into its parts.
+/// Mirrors the regex used by checkForAppUpdate() in main.dart. Returns
+/// null for anything that doesn't match this exact shape, so a malformed
+/// or unrelated release can never crash the update checker or be
+/// mistaken for a parsable version.
+({String versionName, int versionCode})? parseReleaseTag(String tag) {
+  final m = RegExp(r'^v?([\d.]+)\+(\d+)$').firstMatch(tag.trim());
+  if (m == null) return null;
+  final code = int.tryParse(m.group(2)!);
+  if (code == null) return null;
+  return (versionName: m.group(1)!, versionCode: code);
+}
+
+/// True when [isoDate] (a date/timestamp string, possibly null or blank)
+/// falls on the same calendar day as [now]. Mirrors LeadsScreen's
+/// "Follow-ups Today" filter and the Dashboard's "Messaged Today" check.
+bool isSameDayAs(String? isoDate, DateTime now) {
+  if (isoDate == null || isoDate.isEmpty) return false;
+  final todayStr = now.toIso8601String().substring(0, 10);
+  return isoDate.startsWith(todayStr);
+}

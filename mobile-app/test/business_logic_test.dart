@@ -173,4 +173,53 @@ void main() {
       expect(matchesSearch('xyz', ['Ramesh Kulkarni', '9876543210']), isFalse);
     });
   });
+
+  group('parseReleaseTag', () {
+    test('parses the exact shape CI publishes', () {
+      final parsed = parseReleaseTag('v2.9.0+900012');
+      expect(parsed, isNotNull);
+      expect(parsed!.versionName, '2.9.0');
+      expect(parsed.versionCode, 900012);
+    });
+
+    test('accepts the tag without a leading "v" too', () {
+      final parsed = parseReleaseTag('2.9.0+900012');
+      expect(parsed!.versionCode, 900012);
+    });
+
+    test('rejects the old opaque run-id tag format (pre-this-session)', () {
+      expect(parseReleaseTag('native-build-47990543682'), isNull);
+    });
+
+    test('rejects a tag with no versionCode suffix', () {
+      expect(parseReleaseTag('v2.9.0'), isNull);
+    });
+
+    test('rejects garbage without throwing', () {
+      expect(parseReleaseTag(''), isNull);
+      expect(parseReleaseTag('not-a-tag-at-all'), isNull);
+    });
+  });
+
+  group('isSameDayAs', () {
+    final now = DateTime(2026, 12, 8, 17, 30);
+
+    test('true for a plain date string matching today', () {
+      expect(isSameDayAs('2026-12-08', now), isTrue);
+    });
+
+    test('true for a full timestamp on today', () {
+      expect(isSameDayAs('2026-12-08T09:15:00+05:30', now), isTrue);
+    });
+
+    test('false for yesterday or tomorrow', () {
+      expect(isSameDayAs('2026-12-07', now), isFalse);
+      expect(isSameDayAs('2026-12-09', now), isFalse);
+    });
+
+    test('false for null or blank — a lead with no follow-up date is never "due today"', () {
+      expect(isSameDayAs(null, now), isFalse);
+      expect(isSameDayAs('', now), isFalse);
+    });
+  });
 }
