@@ -1147,14 +1147,58 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   }
 
   Future<void> _changeStatus(Map<String, dynamic> row) async {
+    // Most replies to a bulk WhatsApp blast are a plain yes/no, so those two
+    // outcomes get big one-tap buttons up top — the full 15-status list
+    // stays below for the less common, more specific cases.
     final chosen = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: acquisitionStatuses
-              .map((s) => ListTile(title: Text(s), trailing: row['acquisition_status'] == s ? const Icon(Icons.check, color: brandBlue) : null, onTap: () => Navigator.pop(ctx, s)))
-              .toList(),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Align(alignment: Alignment.centerLeft, child: Text('Got a WhatsApp reply?', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark))),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: successGreen),
+                      onPressed: () => Navigator.pop(ctx, 'Interested'),
+                      icon: const Icon(Icons.thumb_up_alt_outlined, size: 18),
+                      label: const Text('Yes, Interested'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: dangerRed),
+                      onPressed: () => Navigator.pop(ctx, 'Not Interested'),
+                      icon: const Icon(Icons.thumb_down_alt_outlined, size: 18),
+                      label: const Text('No, Not Interested'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Align(alignment: Alignment.centerLeft, child: Text('OTHER STATUS', style: TextStyle(color: textMuted, fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.5))),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: acquisitionStatuses
+                    .map((s) => ListTile(dense: true, title: Text(s), trailing: row['acquisition_status'] == s ? const Icon(Icons.check, color: brandBlue) : null, onTap: () => Navigator.pop(ctx, s)))
+                    .toList(),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
         ),
       ),
     );
