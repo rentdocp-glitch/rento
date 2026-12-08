@@ -98,6 +98,73 @@ double? parsePositiveAmount(String text) {
   return (versionName: m.group(1)!, versionCode: code);
 }
 
+/// A Maharashtra Leave & License rent agreement fee breakdown, as computed
+/// by [computeFeeBreakdown]. All amounts are in rupees, already rounded.
+class FeeBreakdown {
+  final int stampDuty;
+  final int registrationFee;
+  final int documentHandlingCharges;
+  final int governmentTotal;
+  final int serviceFee;
+  final int grandTotal;
+  const FeeBreakdown({
+    required this.stampDuty,
+    required this.registrationFee,
+    required this.documentHandlingCharges,
+    required this.governmentTotal,
+    required this.serviceFee,
+    required this.grandTotal,
+  });
+}
+
+/// Computes the stamp duty, registration fee, document handling charges and
+/// total for a Leave & License agreement, per the Bombay Stamp Act (Article
+/// 36A): stamp duty is 0.25% of (total rent for the period + 10% per annum
+/// notional interest on the refundable deposit). Registration (₹1,000) and
+/// document handling charges (₹300) are the standard flat government fees
+/// used for this business's typical residential/commercial cases.
+///
+/// [yearlyRents] lists the monthly rent for each 11-month year of a
+/// multi-year agreement (e.g. [29000, 31000] for a 2-year deal with a rent
+/// increase); pass a single value for a simple one-period agreement. Each
+/// year is treated as 11 months, matching how such agreements are normally
+/// registered in Maharashtra. [serviceFee] is the business's own doorstep
+/// fee, not a government charge, so it is a plain parameter rather than a
+/// fixed constant — the owner may vary it per client.
+///
+/// This mirrors (and must be kept in sync with) the identical formula used
+/// in the website's own fee calculator and in FeeCalculatorScreen in
+/// main.dart, so all three always agree on the same number for the same
+/// inputs.
+FeeBreakdown computeFeeBreakdown({
+  required List<double> yearlyRents,
+  required double deposit,
+  required double serviceFee,
+  int monthsPerYear = 11,
+}) {
+  double totalRent = 0;
+  var totalMonths = 0;
+  for (final rent in yearlyRents) {
+    totalRent += rent * monthsPerYear;
+    totalMonths += monthsPerYear;
+  }
+  final notionalInterest = deposit * 0.10 * (totalMonths / 12);
+  final stampDutyBase = totalRent + notionalInterest;
+  final stampDuty = (stampDutyBase * 0.0025).round();
+  const registrationFee = 1000;
+  const documentHandlingCharges = 300;
+  final governmentTotal = stampDuty + registrationFee + documentHandlingCharges;
+  final grandTotal = governmentTotal + serviceFee.round();
+  return FeeBreakdown(
+    stampDuty: stampDuty,
+    registrationFee: registrationFee,
+    documentHandlingCharges: documentHandlingCharges,
+    governmentTotal: governmentTotal,
+    serviceFee: serviceFee.round(),
+    grandTotal: grandTotal,
+  );
+}
+
 /// True when [isoDate] (a date/timestamp string, possibly null or blank)
 /// falls on the same calendar day as [now]. Mirrors LeadsScreen's
 /// "Follow-ups Today" filter and the Dashboard's "Messaged Today" check.

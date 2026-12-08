@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>Rent Agreement Fee Calculator — Doorstep Rent Agreement Service</title>
+<meta name="description" content="Quickly estimate stamp duty, registration fee, document handling charges and doorstep service fee for a Maharashtra Leave & License rent agreement.">
+<style>
+  :root{
+    --purple:#4c1d95; --purple-dark:#2d1b69; --amber:#f59e0b; --green:#16a34a;
+    --bg:#f6f5fb; --card:#ffffff; --text:#1f2430; --muted:#6b7280; --border:#e5e2f0;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:var(--bg); color:var(--text); -webkit-tap-highlight-color:transparent;
+  }
+  .wrap{max-width:560px; margin:0 auto; padding:0 0 40px;}
+  header{
+    background:linear-gradient(135deg,var(--purple-dark),var(--purple));
+    color:#fff; padding:28px 20px 60px; text-align:center;
+  }
+  header h1{margin:0 0 6px; font-size:1.3rem;}
+  header p{margin:0; opacity:.85; font-size:.9rem;}
+  .card{
+    background:var(--card); border-radius:16px; box-shadow:0 10px 30px rgba(45,27,105,.12);
+    margin:-40px 16px 16px; padding:20px; position:relative; z-index:1;
+  }
+  .field{margin-bottom:14px;}
+  .field label{display:block; font-size:.82rem; color:var(--muted); margin-bottom:5px; font-weight:600;}
+  .field input[type=number], .field input[type=text]{
+    width:100%; padding:12px 14px; font-size:1rem; border:1.5px solid var(--border);
+    border-radius:10px; background:#fbfaff; color:var(--text);
+  }
+  .field input:focus{outline:none; border-color:var(--purple);}
+  .row2{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .toggle{
+    display:flex; align-items:center; gap:10px; background:#fbfaff; border:1.5px solid var(--border);
+    border-radius:10px; padding:10px 14px; margin-bottom:14px; cursor:pointer; user-select:none;
+  }
+  .toggle input{width:18px; height:18px;}
+  .toggle span{font-size:.88rem; font-weight:600; color:var(--text);}
+  #yearsBox{display:none; margin-bottom:6px;}
+  #yearsBox .field label{font-weight:500;}
+  hr{border:none; border-top:1px solid var(--border); margin:16px 0;}
+  table{width:100%; border-collapse:collapse; font-size:.92rem;}
+  table td{padding:9px 0; border-bottom:1px dashed var(--border);}
+  table td:last-child{text-align:right; font-weight:700; font-variant-numeric:tabular-nums;}
+  tr.total td{border-bottom:none; padding-top:12px; font-size:1.05rem;}
+  tr.total td:first-child{color:var(--purple-dark); font-weight:800;}
+  tr.total td:last-child{color:var(--purple-dark); font-weight:800;}
+  tr.sub td{color:var(--muted); font-weight:600;}
+  .pill{
+    display:inline-block; background:#fef3c7; color:#92400e; font-size:.72rem; font-weight:700;
+    padding:3px 9px; border-radius:999px; margin-left:6px;
+  }
+  .actions{display:flex; gap:10px; margin-top:16px;}
+  .btn{
+    flex:1; text-align:center; padding:13px 10px; border-radius:11px; font-weight:700; font-size:.92rem;
+    border:none; cursor:pointer; text-decoration:none; display:block;
+  }
+  .btn-green{background:var(--green); color:#fff;}
+  .btn-outline{background:#fff; color:var(--purple); border:1.5px solid var(--purple);}
+  .note{font-size:.76rem; color:var(--muted); margin-top:14px; line-height:1.4;}
+  .copied{
+    position:fixed; left:50%; bottom:24px; transform:translateX(-50%);
+    background:#111827; color:#fff; padding:10px 18px; border-radius:999px; font-size:.85rem;
+    opacity:0; transition:opacity .2s; pointer-events:none;
+  }
+  .copied.show{opacity:1;}
+  footer{text-align:center; color:var(--muted); font-size:.75rem; padding:10px 20px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🧮 Rent Agreement Fee Calculator</h1>
+    <p>Doorstep Rent Agreement Service — Pune</p>
+  </header>
+
+  <div class="card">
+    <div class="field">
+      <label>Monthly rent (₹)</label>
+      <input type="number" id="rent" value="29000" inputmode="numeric">
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>Deposit (₹)</label>
+        <input type="number" id="deposit" value="60000" inputmode="numeric">
+      </div>
+      <div class="field">
+        <label>Months (this period)</label>
+        <input type="number" id="months" value="11" inputmode="numeric">
+      </div>
+    </div>
+
+    <label class="toggle" for="multiYear">
+      <input type="checkbox" id="multiYear">
+      <span>Rent changes every year (multi-year agreement)</span>
+    </label>
+
+    <div id="yearsBox">
+      <div class="field">
+        <label>Number of years (11 months each)</label>
+        <input type="number" id="numYears" value="2" min="2" max="5" inputmode="numeric">
+      </div>
+      <div id="yearRents"></div>
+    </div>
+
+    <div class="field">
+      <label>Our doorstep service fee (₹) — editable</label>
+      <input type="number" id="serviceFee" value="1000" inputmode="numeric">
+    </div>
+
+    <hr>
+
+    <table id="out">
+      <tr><td>Stamp duty</td><td id="oStamp">₹0</td></tr>
+      <tr><td>Registration fee</td><td id="oReg">₹1,000</td></tr>
+      <tr><td>Document handling charges</td><td id="oDhc">₹300</td></tr>
+      <tr class="sub"><td>Government fees total</td><td id="oGovt">₹0</td></tr>
+      <tr><td>Doorstep service</td><td id="oService">₹1,000</td></tr>
+      <tr class="total"><td>Estimated total</td><td id="oTotal">₹0</td></tr>
+    </table>
+
+    <div class="actions">
+      <button class="btn btn-green" onclick="shareWhatsApp()">💬 Share on WhatsApp</button>
+      <button class="btn btn-outline" onclick="copyBreakdown()">📋 Copy</button>
+    </div>
+
+    <p class="note">
+      Stamp duty is calculated per the Bombay Stamp Act (Article 36A, Leave &amp; License): 0.25% of
+      (total rent for the period + 10% p.a. notional interest on the refundable deposit). Registration
+      (₹1,000) and document handling (₹300) are standard flat government charges for most residential
+      cases. This is an estimate — the exact government amount is confirmed on the final draft/challan.
+    </p>
+  </div>
+
+  <footer>Works fully offline once opened — no internet needed to calculate. Doorstep Rent Agreement Service, Pune.</footer>
+</div>
+
+<div class="copied" id="copiedToast">Copied to clipboard</div>
+
+<script>
+function fmt(n){
+  n = Math.round(n);
+  return '₹' + n.toLocaleString('en-IN');
+}
+
+function buildYearFields(){
+  const box = document.getElementById('yearRents');
+  const n = Math.max(2, Math.min(5, parseInt(document.getElementById('numYears').value) || 2));
+  document.getElementById('numYears').value = n;
+  const existing = box.querySelectorAll('input');
+  const prevVals = Array.from(existing).map(i => i.value);
+  box.innerHTML = '';
+  for(let i=0;i<n;i++){
+    const d = document.createElement('div');
+    d.className = 'field';
+    const defaultVal = prevVals[i] || document.getElementById('rent').value;
+    d.innerHTML = '<label>Year ' + (i+1) + ' monthly rent (₹) <span class="pill">11 months</span></label>' +
+      '<input type="number" class="yearRentInput" data-year="'+i+'" value="'+defaultVal+'" inputmode="numeric">';
+    box.appendChild(d);
+  }
+  box.querySelectorAll('input').forEach(i => i.addEventListener('input', calculate));
+}
+
+function calculate(){
+  const multiYear = document.getElementById('multiYear').checked;
+  const deposit = parseFloat(document.getElementById('deposit').value) || 0;
+  const serviceFee = parseFloat(document.getElementById('serviceFee').value) || 0;
+
+  let totalRent = 0, totalMonths = 0;
+
+  if (multiYear){
+    const inputs = document.querySelectorAll('.yearRentInput');
+    inputs.forEach(inp => {
+      const r = parseFloat(inp.value) || 0;
+      totalRent += r * 11;
+      totalMonths += 11;
+    });
+  } else {
+    const rent = parseFloat(document.getElementById('rent').value) || 0;
+    const months = parseFloat(document.getElementById('months').value) || 0;
+    totalRent = rent * months;
+    totalMonths = months;
+  }
+
+  const notionalInterest = deposit * 0.10 * (totalMonths / 12);
+  const stampDutyBase = totalRent + notionalInterest;
+  const stampDuty = Math.round(stampDutyBase * 0.0025);
+  const registration = 1000;
+  const dhc = 300;
+  const govtTotal = stampDuty + registration + dhc;
+  const grandTotal = govtTotal + serviceFee;
+
+  document.getElementById('oStamp').textContent = fmt(stampDuty);
+  document.getElementById('oReg').textContent = fmt(registration);
+  document.getElementById('oDhc').textContent = fmt(dhc);
+  document.getElementById('oGovt').textContent = fmt(govtTotal);
+  document.getElementById('oService').textContent = fmt(serviceFee);
+  document.getElementById('oTotal').textContent = fmt(grandTotal);
+}
+
+function currentBreakdownText(){
+  const multiYear = document.getElementById('multiYear').checked;
+  let periodLine;
+  if (multiYear){
+    const vals = Array.from(document.querySelectorAll('.yearRentInput')).map((i,idx) => 'Year ' + (idx+1) + ': ₹' + (parseInt(i.value)||0).toLocaleString('en-IN'));
+    periodLine = vals.join(', ');
+  } else {
+    periodLine = '₹' + (parseInt(document.getElementById('rent').value)||0).toLocaleString('en-IN') + ' per month, ' + document.getElementById('months').value + ' months';
+  }
+  return 'Rent Agreement Fee Estimate\n' +
+    'Rent: ' + periodLine + '\n' +
+    'Deposit: ₹' + (parseInt(document.getElementById('deposit').value)||0).toLocaleString('en-IN') + '\n\n' +
+    'Stamp duty: ' + document.getElementById('oStamp').textContent + '\n' +
+    'Registration fee: ' + document.getElementById('oReg').textContent + '\n' +
+    'Document handling charges: ' + document.getElementById('oDhc').textContent + '\n' +
+    'Government fees total: ' + document.getElementById('oGovt').textContent + '\n' +
+    'Doorstep service: ' + document.getElementById('oService').textContent + '\n' +
+    'Estimated total: ' + document.getElementById('oTotal').textContent + '\n\n' +
+    '(Estimate — exact government amount confirmed on final draft. Doorstep Rent Agreement Service, Pune — 93562 21329)';
+}
+
+function shareWhatsApp(){
+  const text = encodeURIComponent(currentBreakdownText());
+  window.open('https://wa.me/?text=' + text, '_blank');
+}
+
+function copyBreakdown(){
+  const text = currentBreakdownText();
+  const toast = document.getElementById('copiedToast');
+  function showToast(){ toast.classList.add('show'); setTimeout(()=>toast.classList.remove('show'), 1600); }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(showToast).catch(()=>fallbackCopy(text, showToast));
+  } else {
+    fallbackCopy(text, showToast);
+  }
+}
+function fallbackCopy(text, cb){
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  try { document.execCommand('copy'); } catch(e){}
+  document.body.removeChild(ta);
+  cb();
+}
+
+document.getElementById('multiYear').addEventListener('change', function(){
+  document.getElementById('yearsBox').style.display = this.checked ? 'block' : 'none';
+  document.getElementById('rent').closest('.field').style.display = this.checked ? 'none' : 'block';
+  document.getElementById('months').closest('.field').style.display = this.checked ? 'none' : 'block';
+  if (this.checked) buildYearFields();
+  calculate();
+});
+document.getElementById('numYears').addEventListener('input', function(){ buildYearFields(); calculate(); });
+['rent','deposit','months','serviceFee'].forEach(id => {
+  document.getElementById(id).addEventListener('input', calculate);
+});
+
+calculate();
+</script>
+</body>
+</html>

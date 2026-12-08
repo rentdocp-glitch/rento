@@ -222,4 +222,47 @@ void main() {
       expect(isSameDayAs('', now), isFalse);
     });
   });
+
+  group('computeFeeBreakdown', () {
+    test('matches the owner\'s own worked example: ₹29,000 rent, ₹60,000 deposit, 11 months', () {
+      final fee = computeFeeBreakdown(yearlyRents: [29000], deposit: 60000, serviceFee: 1000);
+      expect(fee.stampDuty, 811);
+      expect(fee.registrationFee, 1000);
+      expect(fee.documentHandlingCharges, 300);
+      expect(fee.governmentTotal, 2111);
+      expect(fee.serviceFee, 1000);
+      expect(fee.grandTotal, 3111);
+    });
+
+    test('a custom single-period month count (not 11) still uses that many months', () {
+      final fee = computeFeeBreakdown(yearlyRents: [10000], deposit: 20000, serviceFee: 500, monthsPerYear: 6);
+      // totalRent = 10000*6 = 60000; notional interest = 20000*0.10*(6/12) = 1000
+      // stampDutyBase = 61000; stampDuty = round(61000*0.0025) = round(152.5) = 153 (round-half-up)
+      expect(fee.stampDuty, 153);
+      expect(fee.governmentTotal, 153 + 1000 + 300);
+      expect(fee.grandTotal, 153 + 1000 + 300 + 500);
+    });
+
+    test('a multi-year agreement sums rent across every 11-month year', () {
+      final fee = computeFeeBreakdown(yearlyRents: [29000, 31000], deposit: 60000, serviceFee: 1000);
+      // totalRent = 29000*11 + 31000*11 = 319000 + 341000 = 660000
+      // totalMonths = 22; notional interest = 60000*0.10*(22/12) = 11000
+      // stampDutyBase = 671000; stampDuty = round(671000*0.0025) = round(1677.5) = 1678
+      expect(fee.stampDuty, 1678);
+      expect(fee.governmentTotal, 1678 + 1000 + 300);
+    });
+
+    test('zero deposit still computes a valid (lower) stamp duty, not a crash', () {
+      final fee = computeFeeBreakdown(yearlyRents: [15000], deposit: 0, serviceFee: 1000);
+      // stampDutyBase = 15000*11 = 165000; stampDuty = round(165000*0.0025) = round(412.5) = 413 (round-half-up)
+      expect(fee.stampDuty, 413);
+    });
+
+    test('doorstep service fee is editable per client, not hardcoded', () {
+      final cheap = computeFeeBreakdown(yearlyRents: [29000], deposit: 60000, serviceFee: 500);
+      final expensive = computeFeeBreakdown(yearlyRents: [29000], deposit: 60000, serviceFee: 1500);
+      expect(cheap.grandTotal, expensive.grandTotal - 1000);
+      expect(cheap.governmentTotal, expensive.governmentTotal); // government portion never changes with service fee
+    });
+  });
 }

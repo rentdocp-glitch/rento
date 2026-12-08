@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -764,6 +765,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         QuickActionButton(icon: Icons.playlist_add_check, label: 'Task', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
                         const SizedBox(width: 6),
                         QuickActionButton(icon: Icons.contacts_outlined, label: 'Acquisition', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
+                        const SizedBox(width: 6),
+                        QuickActionButton(icon: Icons.calculate_outlined, label: 'Fee Calc', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen()))),
                       ],
                     ),
                   ),
@@ -4185,6 +4188,7 @@ class _MoreScreenState extends State<MoreScreen> {
       body: ListView(
         padding: const EdgeInsets.only(top: 12, bottom: 24),
         children: [
+          tile(Icons.calculate_outlined, 'Fee Calculator', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen()))),
           tile(Icons.apartment_outlined, 'Properties', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PropertiesScreen()))),
           tile(Icons.contacts_outlined, 'Acquisition Contacts', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
           tile(Icons.task_alt, 'Tasks', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
@@ -4200,6 +4204,233 @@ class _MoreScreenState extends State<MoreScreen> {
           const SizedBox(height: 16),
           if (_versionLabel.isNotEmpty)
             Center(child: Text(_versionLabel, style: const TextStyle(color: textMuted, fontSize: 11.5))),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------- FEE CALCULATOR ----------------
+
+/// Quick, fully-offline rent agreement fee estimator — same formula as the
+/// business's own website calculator (see computeFeeBreakdown in
+/// business_logic.dart), so both always agree. Reachable from the Dashboard
+/// quick actions and from More, since the owner wants it usable "anywhere,
+/// anytime" while talking to a client, with or without signal.
+class FeeCalculatorScreen extends StatefulWidget {
+  const FeeCalculatorScreen({super.key});
+  @override
+  State<FeeCalculatorScreen> createState() => _FeeCalculatorScreenState();
+}
+
+class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
+  final _rentCtrl = TextEditingController(text: '29000');
+  final _depositCtrl = TextEditingController(text: '60000');
+  final _monthsCtrl = TextEditingController(text: '11');
+  final _serviceFeeCtrl = TextEditingController(text: '1000');
+  bool _multiYear = false;
+  int _numYears = 2;
+  final List<TextEditingController> _yearRentCtrls = [];
+
+  @override
+  void initState() {
+    super.initState();
+    for (final c in [_rentCtrl, _depositCtrl, _monthsCtrl, _serviceFeeCtrl]) {
+      c.addListener(() => setState(() {}));
+    }
+    _syncYearControllers();
+  }
+
+  void _syncYearControllers() {
+    while (_yearRentCtrls.length < _numYears) {
+      final c = TextEditingController(text: _rentCtrl.text);
+      c.addListener(() => setState(() {}));
+      _yearRentCtrls.add(c);
+    }
+    while (_yearRentCtrls.length > _numYears) {
+      _yearRentCtrls.removeLast().dispose();
+    }
+  }
+
+  @override
+  void dispose() {
+    _rentCtrl.dispose();
+    _depositCtrl.dispose();
+    _monthsCtrl.dispose();
+    _serviceFeeCtrl.dispose();
+    for (final c in _yearRentCtrls) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  double _num(TextEditingController c) => double.tryParse(c.text.trim()) ?? 0;
+
+  FeeBreakdown get _fee {
+    final deposit = _num(_depositCtrl);
+    final serviceFee = _num(_serviceFeeCtrl);
+    if (_multiYear) {
+      final rents = _yearRentCtrls.map(_num).toList();
+      return computeFeeBreakdown(yearlyRents: rents, deposit: deposit, serviceFee: serviceFee);
+    }
+    final months = int.tryParse(_monthsCtrl.text.trim()) ?? 11;
+    return computeFeeBreakdown(yearlyRents: [_num(_rentCtrl)], deposit: deposit, serviceFee: serviceFee, monthsPerYear: months);
+  }
+
+  String _inr(int n) {
+    final s = n.abs().toString();
+    final buf = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      final posFromEnd = s.length - i;
+      if (i > 0 && posFromEnd == 3) buf.write(',');
+      if (i > 0 && posFromEnd > 3 && (posFromEnd - 3) % 2 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return '${n < 0 ? '-' : ''}₹$buf';
+  }
+
+  String get _breakdownText {
+    final f = _fee;
+    final periodLine = _multiYear
+        ? _yearRentCtrls.asMap().entries.map((e) => 'Year ${e.key + 1}: ${_inr(_num(e.value).round())}').join(', ')
+        : '${_inr(_num(_rentCtrl).round())} per month, ${_monthsCtrl.text} months';
+    return 'Rent Agreement Fee Estimate\n'
+        'Rent: $periodLine\n'
+        'Deposit: ${_inr(_num(_depositCtrl).round())}\n\n'
+        'Stamp duty: ${_inr(f.stampDuty)}\n'
+        'Registration fee: ${_inr(f.registrationFee)}\n'
+        'Document handling charges: ${_inr(f.documentHandlingCharges)}\n'
+        'Government fees total: ${_inr(f.governmentTotal)}\n'
+        'Doorstep service: ${_inr(f.serviceFee)}\n'
+        'Estimated total: ${_inr(f.grandTotal)}\n\n'
+        '(Estimate — exact government amount confirmed on final draft. Doorstep Rent Agreement Service, Pune — 93562 21329)';
+  }
+
+  Widget _numField(String label, TextEditingController ctrl, {bool enabled = true}) {
+    return TextField(
+      controller: ctrl,
+      enabled: enabled,
+      keyboardType: const TextInputType.numberWithOptions(),
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+    );
+  }
+
+  Widget _row(String label, String value, {bool bold = false, bool muted = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w500, color: muted ? textMuted : textDark, fontSize: bold ? 15.5 : 14)),
+          Text(value, style: TextStyle(fontWeight: FontWeight.w800, color: bold ? brandBlue : textDark, fontSize: bold ? 15.5 : 14)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final f = _fee;
+    return Scaffold(
+      appBar: topBar('Fee Calculator'),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('Works fully offline — no internet needed.', style: TextStyle(color: textMuted, fontSize: 12.5)),
+          const SizedBox(height: 14),
+          if (!_multiYear) ...[
+            _numField('Monthly rent (₹)', _rentCtrl),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: _numField('Deposit (₹)', _depositCtrl)),
+              const SizedBox(width: 10),
+              Expanded(child: _numField('Months (this period)', _monthsCtrl)),
+            ]),
+          ] else ...[
+            _numField('Deposit (₹)', _depositCtrl),
+          ],
+          const SizedBox(height: 10),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            dense: true,
+            title: const Text('Rent changes every year (multi-year agreement)', style: TextStyle(fontSize: 13.5)),
+            value: _multiYear,
+            onChanged: (v) => setState(() {
+              _multiYear = v ?? false;
+              _syncYearControllers();
+            }),
+          ),
+          if (_multiYear) ...[
+            Row(
+              children: [
+                const Text('Number of years:', style: TextStyle(fontSize: 13.5, color: textMuted)),
+                const SizedBox(width: 8),
+                DropdownButton<int>(
+                  value: _numYears,
+                  items: [2, 3, 4, 5].map((n) => DropdownMenuItem(value: n, child: Text('$n'))).toList(),
+                  onChanged: (v) => setState(() {
+                    _numYears = v ?? 2;
+                    _syncYearControllers();
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            for (int i = 0; i < _yearRentCtrls.length; i++) ...[
+              _numField('Year ${i + 1} monthly rent (₹) — 11 months', _yearRentCtrls[i]),
+              const SizedBox(height: 10),
+            ],
+          ],
+          const SizedBox(height: 10),
+          _numField('Our doorstep service fee (₹) — editable', _serviceFeeCtrl),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
+            child: Column(
+              children: [
+                _row('Stamp duty', _inr(f.stampDuty)),
+                _row('Registration fee', _inr(f.registrationFee)),
+                _row('Document handling charges', _inr(f.documentHandlingCharges)),
+                const Divider(),
+                _row('Government fees total', _inr(f.governmentTotal), muted: true),
+                _row('Doorstep service', _inr(f.serviceFee)),
+                const Divider(),
+                _row('Estimated total', _inr(f.grandTotal), bold: true),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A)),
+                  onPressed: () => Share.share(_breakdownText),
+                  icon: const Icon(Icons.share, size: 18),
+                  label: const Text('Share'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => Clipboard.setData(ClipboardData(text: _breakdownText)).then((_) {
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
+                  }),
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('Copy'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Stamp duty: 0.25% of (total rent for the period + 10% p.a. notional interest on the refundable deposit). '
+            'Registration and document handling charges are standard flat government fees for most residential/commercial cases. '
+            'This is an estimate — the exact government amount is confirmed on the final draft/challan.',
+            style: TextStyle(color: textMuted, fontSize: 11.5, height: 1.4),
+          ),
         ],
       ),
     );
