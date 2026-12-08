@@ -1,14 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'dart:io';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, FilteringTextInputFormatter, TextInputFormatter;
 import 'dart:typed_data';
 
+import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -4235,6 +4239,9 @@ class FeeCalculatorScreen extends StatefulWidget {
 }
 
 class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
+  // Optional, staff-typed only — never auto-filled or guessed, so the
+  // shared estimate/PDF never shows a name that wasn't actually given.
+  final _customerNameCtrl = TextEditingController();
   final _rentCtrl = TextEditingController(text: '29000');
   final _depositCtrl = TextEditingController(text: '60000');
   final _monthsCtrl = TextEditingController(text: '11');
@@ -4242,11 +4249,25 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
   bool _multiYear = false;
   int _numYears = 2;
   final List<TextEditingController> _yearRentCtrls = [];
+  bool _sharing = false;
+
+  // Duration quick-picks shown as chips next to the Months field — these
+  // are the three agreement lengths the owner actually books (6-month
+  // short lets, the standard 11-month leave & license, and a 22-month /
+  // 2 x 11-month combined booking). Purely a tap-to-fill convenience;
+  // the Months field stays freely editable either way.
+  static const _monthQuickPicks = [6, 11, 22];
+
+  // Digits-only input — the simplest reliable way to keep every amount
+  // field a valid, non-negative number: there is no keystroke that can
+  // produce "-", "abc", or a stray decimal point to begin with, so the
+  // calculation below never needs to guess what a malformed value meant.
+  static final _digitsOnly = <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly];
 
   @override
   void initState() {
     super.initState();
-    for (final c in [_rentCtrl, _depositCtrl, _monthsCtrl, _serviceFeeCtrl]) {
+    for (final c in [_rentCtrl, _depositCtrl, _monthsCtrl, _serviceFeeCtrl, _customerNameCtrl]) {
       c.addListener(() => setState(() {}));
     }
     _syncYearControllers();
@@ -4265,6 +4286,7 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
 
   @override
   void dispose() {
+    _customerNameCtrl.dispose();
     _rentCtrl.dispose();
     _depositCtrl.dispose();
     _monthsCtrl.dispose();
@@ -4300,13 +4322,17 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
     return '${n < 0 ? '-' : ''}₹$buf';
   }
 
+  String get _customerLine => _customerNameCtrl.text.trim();
+
+  String get _periodLine => _multiYear
+      ? _yearRentCtrls.asMap().entries.map((e) => 'Year ${e.key + 1}: ${_inr(_num(e.value).round())}/mo').join(', ')
+      : '${_inr(_num(_rentCtrl).round())}/month × ${_monthsCtrl.text.isEmpty ? '0' : _monthsCtrl.text} months';
+
   String get _breakdownText {
     final f = _fee;
-    final periodLine = _multiYear
-        ? _yearRentCtrls.asMap().entries.map((e) => 'Year ${e.key + 1}: ${_inr(_num(e.value).round())}').join(', ')
-        : '${_inr(_num(_rentCtrl).round())} per month, ${_monthsCtrl.text} months';
     return 'Rent Agreement Fee Estimate\n'
-        'Rent: $periodLine\n'
+        '${_customerLine.isNotEmpty ? 'For: $_customerLine\n' : ''}'
+        'Rent: $_periodLine\n'
         'Deposit: ${_inr(_num(_depositCtrl).round())}\n\n'
         'Stamp duty: ${_inr(f.stampDuty)}\n'
         'Registration fee: ${_inr(f.registrationFee)}\n'
@@ -4317,12 +4343,171 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
         '(Estimate — exact government amount confirmed on final draft. Doorstep Rent Agreement Service, Pune — 93562 21329)';
   }
 
+  // ---- actions ----
+
+  Future<void> _shareOnWhatsApp() async {
+    // No single phone number belongs to this screen (it isn't tied to one
+    // customer record), so this opens WhatsApp's own contact/chat picker
+    // with the estimate pre-filled — the standard "share to WhatsApp"
+    // pattern — rather than guessing a recipient. Tries WhatsApp Business
+    // first, same as every other WhatsApp action in this app.
+    setState(() => _sharing = true);
+    try {
+      final encoded = Uri.encodeComponent(_breakdownText);
+      final waBusinessUri = 'whatsapp://send?text=$encoded';
+      final waGenericUri = 'https://wa.me/?text=$encoded';
+      var opened = false;
+      if (Platform.isAndroid) {
+        try {
+          await AndroidIntent(action: 'action_view', package: whatsappBusinessPackage, data: waBusinessUri).launch();
+          opened = true;
+        } catch (_) {
+          // Business app not installed as a separate app — fall through.
+        }
+      }
+      if (!opened) {
+        opened = await launchUrl(Uri.parse(waGenericUri), mode: LaunchMode.externalApplication);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(opened ? 'Opened WhatsApp — nothing is sent until you tap Send there.' : 'Could not open WhatsApp. Is it installed?'),
+      ));
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  Future<void> _copyBreakdown() async {
+    await Clipboard.setData(ClipboardData(text: _breakdownText));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
+  }
+
+  Future<Uint8List> _buildPdfBytes() async {
+    final f = _fee;
+    final doc = pw.Document();
+    final blue = PdfColor.fromInt(0xFF2452E8);
+    final muted = PdfColor.fromInt(0xFF6B7280);
+    final border = PdfColor.fromInt(0xFFE7EAF3);
+
+    pw.Widget feeRow(String label, String value, {bool bold = false}) {
+      return pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 4),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(label, style: pw.TextStyle(fontSize: bold ? 13 : 11, fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal)),
+            pw.Text(value, style: pw.TextStyle(fontSize: bold ? 13 : 11, fontWeight: pw.FontWeight.bold, color: bold ? blue : PdfColors.black)),
+          ],
+        ),
+      );
+    }
+
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
+        build: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Text('Doorstep Rent Agreement Service', style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold, color: blue)),
+                  pw.SizedBox(height: 2),
+                  pw.Text('Pune · 93562 21329', style: pw.TextStyle(fontSize: 10, color: muted)),
+                ]),
+                pw.Text(DateFormat('dd MMM yyyy').format(DateTime.now()), style: pw.TextStyle(fontSize: 10, color: muted)),
+              ],
+            ),
+            pw.SizedBox(height: 18),
+            pw.Container(height: 1, color: border),
+            pw.SizedBox(height: 18),
+            pw.Text('Rent Agreement Fee Estimate', style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 10),
+            if (_customerLine.isNotEmpty) ...[
+              feeRow('Customer', _customerLine),
+              pw.SizedBox(height: 4),
+            ],
+            feeRow('Rent', _periodLine),
+            feeRow('Deposit', _inr(_num(_depositCtrl).round())),
+            pw.SizedBox(height: 14),
+            pw.Container(
+              padding: const pw.EdgeInsets.all(14),
+              decoration: pw.BoxDecoration(border: pw.Border.all(color: border), borderRadius: pw.BorderRadius.circular(8)),
+              child: pw.Column(children: [
+                feeRow('Stamp duty', _inr(f.stampDuty)),
+                feeRow('Registration fee', _inr(f.registrationFee)),
+                feeRow('Document handling charges', _inr(f.documentHandlingCharges)),
+                pw.Divider(color: border),
+                feeRow('Government fees total', _inr(f.governmentTotal)),
+                feeRow('Doorstep service', _inr(f.serviceFee)),
+                pw.Divider(color: border),
+                feeRow('Estimated total', _inr(f.grandTotal), bold: true),
+              ]),
+            ),
+            pw.SizedBox(height: 18),
+            pw.Text(
+              'This is an estimate. Stamp duty is 0.25% of (total rent for the period + 10% p.a. notional interest '
+              'on the refundable deposit); registration and document handling charges are standard flat government fees. '
+              'The exact government amount is confirmed on the final draft/challan.',
+              style: pw.TextStyle(fontSize: 9, color: muted),
+            ),
+          ],
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  Future<void> _downloadPdf() async {
+    setState(() => _sharing = true);
+    try {
+      final bytes = await _buildPdfBytes();
+      await Printing.sharePdf(bytes: bytes, filename: 'rent-agreement-fee-estimate.pdf');
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
+  }
+
+  // ---- UI pieces ----
+
+  Widget _sectionCard({required String title, IconData? icon, required List<Widget> children}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            if (icon != null) ...[Icon(icon, size: 18, color: brandBlue), const SizedBox(width: 8)],
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: textDark)),
+          ]),
+          const SizedBox(height: 14),
+          ...children,
+        ],
+      ),
+    );
+  }
+
   Widget _numField(String label, TextEditingController ctrl, {bool enabled = true}) {
     return TextField(
       controller: ctrl,
       enabled: enabled,
       keyboardType: const TextInputType.numberWithOptions(),
-      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+      inputFormatters: _digitsOnly,
+      decoration: InputDecoration(
+        labelText: label,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        isDense: true,
+        filled: true,
+        fillColor: enabled ? bgLight : cardBorder.withOpacity(0.3),
+      ),
     );
   }
 
@@ -4345,104 +4530,186 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
     return Scaffold(
       appBar: topBar('Fee Calculator'),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         children: [
-          const Text('Works fully offline — no internet needed.', style: TextStyle(color: textMuted, fontSize: 12.5)),
-          const SizedBox(height: 14),
-          if (!_multiYear) ...[
-            _numField('Monthly rent (₹)', _rentCtrl),
-            const SizedBox(height: 10),
-            Row(children: [
-              Expanded(child: _numField('Deposit (₹)', _depositCtrl)),
-              const SizedBox(width: 10),
-              Expanded(child: _numField('Months (this period)', _monthsCtrl)),
-            ]),
-          ] else ...[
-            _numField('Deposit (₹)', _depositCtrl),
-          ],
-          const SizedBox(height: 10),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            dense: true,
-            title: const Text('Rent changes every year (multi-year agreement)', style: TextStyle(fontSize: 13.5)),
-            value: _multiYear,
-            onChanged: (v) => setState(() {
-              _multiYear = v ?? false;
-              _syncYearControllers();
-            }),
-          ),
-          if (_multiYear) ...[
-            Row(
-              children: [
-                const Text('Number of years:', style: TextStyle(fontSize: 13.5, color: textMuted)),
-                const SizedBox(width: 8),
-                DropdownButton<int>(
-                  value: _numYears,
-                  items: [2, 3, 4, 5].map((n) => DropdownMenuItem(value: n, child: Text('$n'))).toList(),
-                  onChanged: (v) => setState(() {
-                    _numYears = v ?? 2;
-                    _syncYearControllers();
-                  }),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            for (int i = 0; i < _yearRentCtrls.length; i++) ...[
-              _numField('Year ${i + 1} monthly rent (₹) — 11 months', _yearRentCtrls[i]),
-              const SizedBox(height: 10),
-            ],
-          ],
-          const SizedBox(height: 10),
-          _numField('Our doorstep service fee (₹) — editable', _serviceFeeCtrl),
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
-            child: Column(
-              children: [
-                _row('Stamp duty', _inr(f.stampDuty)),
-                _row('Registration fee', _inr(f.registrationFee)),
-                _row('Document handling charges', _inr(f.documentHandlingCharges)),
-                const Divider(),
-                _row('Government fees total', _inr(f.governmentTotal), muted: true),
-                _row('Doorstep service', _inr(f.serviceFee)),
-                const Divider(),
-                _row('Estimated total', _inr(f.grandTotal), bold: true),
-              ],
-            ),
-          ),
+          Row(children: [
+            const Icon(Icons.wifi_off, size: 14, color: textMuted),
+            const SizedBox(width: 6),
+            const Text('Works fully offline — no internet needed.', style: TextStyle(color: textMuted, fontSize: 12.5)),
+          ]),
           const SizedBox(height: 16),
-          Row(
+
+          _sectionCard(
+            title: 'Agreement Details',
+            icon: Icons.description_outlined,
+            children: [
+              TextField(
+                controller: _customerNameCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: InputDecoration(
+                  labelText: 'Customer name (optional)',
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  isDense: true,
+                  filled: true,
+                  fillColor: bgLight,
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (!_multiYear) ...[
+                _numField('Monthly rent (₹)', _rentCtrl),
+                const SizedBox(height: 12),
+                _numField('Security deposit (₹)', _depositCtrl),
+                const SizedBox(height: 12),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(width: 130, child: _numField('Duration (months)', _monthsCtrl)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _monthQuickPicks.map((m) {
+                        final isSelected = _monthsCtrl.text.trim() == '$m';
+                        return ChoiceChip(
+                          label: Text('$m mo', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: isSelected ? Colors.white : textDark)),
+                          selected: isSelected,
+                          onSelected: (_) => setState(() => _monthsCtrl.text = '$m'),
+                          selectedColor: brandBlue,
+                          backgroundColor: bgLight,
+                          showCheckmark: false,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: cardBorder)),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ]),
+              ] else ...[
+                _numField('Security deposit (₹)', _depositCtrl),
+              ],
+              const SizedBox(height: 4),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                dense: true,
+                title: const Text('Rent changes every year (multi-year agreement)', style: TextStyle(fontSize: 13.5)),
+                value: _multiYear,
+                onChanged: (v) => setState(() {
+                  _multiYear = v ?? false;
+                  _syncYearControllers();
+                }),
+              ),
+              if (_multiYear) ...[
+                Row(
+                  children: [
+                    const Text('Number of years:', style: TextStyle(fontSize: 13.5, color: textMuted)),
+                    const SizedBox(width: 8),
+                    DropdownButton<int>(
+                      value: _numYears,
+                      items: [2, 3, 4, 5].map((n) => DropdownMenuItem(value: n, child: Text('$n'))).toList(),
+                      onChanged: (v) => setState(() {
+                        _numYears = v ?? 2;
+                        _syncYearControllers();
+                      }),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                for (int i = 0; i < _yearRentCtrls.length; i++) ...[
+                  _numField('Year ${i + 1} monthly rent (₹) — 11 months', _yearRentCtrls[i]),
+                  const SizedBox(height: 12),
+                ],
+              ],
+              const SizedBox(height: 4),
+              _numField('Our doorstep service fee (₹) — editable', _serviceFeeCtrl),
+            ],
+          ),
+
+          const SizedBox(height: 16),
+
+          _sectionCard(
+            title: 'Fee Breakdown',
+            icon: Icons.receipt_long_outlined,
+            children: [
+              _row('Stamp duty', _inr(f.stampDuty)),
+              _row('Registration fee', _inr(f.registrationFee)),
+              _row('Document handling charges', _inr(f.documentHandlingCharges)),
+              const Divider(),
+              _row('Government fees total', _inr(f.governmentTotal), muted: true),
+              _row('Doorstep service', _inr(f.serviceFee)),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Estimated total — the one number that matters most, called out
+          // on its own in a filled brand-colour banner rather than buried
+          // as just another row in the breakdown card.
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: [brandBlue, brandBlueDark], begin: Alignment.centerLeft, end: Alignment.centerRight),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Estimated Total', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14.5)),
+                Text(_inr(f.grandTotal), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24)),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: bgLight, borderRadius: BorderRadius.circular(12)),
+            child: const Text(
+              'Stamp duty: 0.25% of (total rent for the period + 10% p.a. notional interest on the refundable deposit). '
+              'Registration and document handling charges are standard flat government fees for most residential/commercial cases. '
+              'This is an estimate — the exact government amount is confirmed on the final draft/challan.',
+              style: TextStyle(color: textMuted, fontSize: 11.5, height: 1.4),
+            ),
+          ),
+          const SizedBox(height: 90), // clears the sticky action bar below
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          decoration: BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: cardBorder))),
+          child: Row(
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A)),
-                  onPressed: () => Share.share(_breakdownText),
-                  icon: const Icon(Icons.share, size: 18),
-                  label: const Text('Share'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), padding: const EdgeInsets.symmetric(vertical: 13)),
+                  onPressed: _sharing ? null : _shareOnWhatsApp,
+                  icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                  label: const Text('WhatsApp'),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => Clipboard.setData(ClipboardData(text: _breakdownText)).then((_) {
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied to clipboard')));
-                  }),
+                  style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13)),
+                  onPressed: _sharing ? null : _copyBreakdown,
                   icon: const Icon(Icons.copy, size: 18),
                   label: const Text('Copy'),
                 ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: brandBlue, padding: const EdgeInsets.symmetric(vertical: 13)),
+                  onPressed: _sharing ? null : _downloadPdf,
+                  icon: _sharing
+                      ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                  label: const Text('PDF'),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
-          const Text(
-            'Stamp duty: 0.25% of (total rent for the period + 10% p.a. notional interest on the refundable deposit). '
-            'Registration and document handling charges are standard flat government fees for most residential/commercial cases. '
-            'This is an estimate — the exact government amount is confirmed on the final draft/challan.',
-            style: TextStyle(color: textMuted, fontSize: 11.5, height: 1.4),
-          ),
-        ],
+        ),
       ),
     );
   }
