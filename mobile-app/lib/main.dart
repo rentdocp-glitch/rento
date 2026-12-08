@@ -679,7 +679,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     crossAxisSpacing: 12,
                     childAspectRatio: 1.35,
                     children: _counts.entries
-                        .map((e) => _StatCard(label: e.key, value: '${e.value}', icon: _icons[e.key] ?? Icons.insights, color: e.key == 'Overdue Tasks' || e.key == 'Expiring in 30 Days' ? warningAmber : brandBlue))
+                        .map((e) => _StatCard(
+                              label: e.key,
+                              value: '${e.value}',
+                              icon: _icons[e.key] ?? Icons.insights,
+                              color: e.key == 'Overdue Tasks' || e.key == 'Expiring in 30 Days' ? warningAmber : brandBlue,
+                              onTap: () => _openOverviewCard(context, e.key),
+                            ))
                         .toList(),
                   ),
                   const SizedBox(height: 22),
@@ -700,13 +706,70 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         'Total Expenses' => Icons.receipt_long_outlined,
                         _ => Icons.trending_up,
                       };
-                      return _StatCard(label: e.key, value: currency.format(e.value), icon: icon, color: isNegative ? dangerRed : successGreen);
+                      return _StatCard(
+                        label: e.key,
+                        value: currency.format(e.value),
+                        icon: icon,
+                        color: isNegative ? dangerRed : successGreen,
+                        onTap: e.key == 'Profit This Month' ? null : () => _openOverviewCard(context, e.key),
+                      );
                     }).toList(),
                   ),
                 ],
               ),
             ),
     );
+  }
+
+  /// Opens the list screen behind one Dashboard overview/money tile, with
+  /// the matching filter already applied, so the number on the card and
+  /// what you see after tapping it always match.
+  void _openOverviewCard(BuildContext context, String key) {
+    Widget? screen;
+    switch (key) {
+      case 'New Acquisition Contacts':
+        screen = const AcquisitionScreen(initialStatusFilter: 'New Data');
+        break;
+      case 'Messaged Today':
+        screen = const AcquisitionScreen(initialMessagedFilter: 'today');
+        break;
+      case 'Total Messaged':
+        screen = const AcquisitionScreen(initialMessagedFilter: 'all');
+        break;
+      case 'New Leads':
+        screen = const LeadsScreen(initialStatusFilter: 'New');
+        break;
+      case 'Follow-ups Today':
+        screen = const LeadsScreen(initialFollowupToday: true);
+        break;
+      case 'Overdue Tasks':
+        screen = const TasksScreen(initialFilter: 'Overdue');
+        break;
+      case 'Customers':
+        screen = const CustomersScreen();
+        break;
+      case 'Total Agreements':
+        screen = const AgreementsScreen(initialFilter: 'All');
+        break;
+      case 'Active Agreements':
+        screen = const AgreementsScreen(initialFilter: 'Active');
+        break;
+      case 'Expiring in 30 Days':
+        screen = const AgreementsScreen(initialFilter: 'Expiring Soon');
+        break;
+      case 'Payments Received':
+        screen = const PaymentsScreen(initialStatusFilter: 'paid');
+        break;
+      case 'Pending Payments':
+        screen = const PaymentsScreen(initialStatusFilter: 'pending');
+        break;
+      case 'Total Expenses':
+        screen = const ExpensesScreen();
+        break;
+    }
+    if (screen != null) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => screen!)).then((_) => _load());
+    }
   }
 }
 
@@ -715,26 +778,41 @@ class _StatCard extends StatelessWidget {
   final String value;
   final IconData icon;
   final Color color;
-  const _StatCard({required this.label, required this.value, required this.icon, this.color = brandBlue});
+  final VoidCallback? onTap;
+  const _StatCard({required this.label, required this.value, required this.icon, this.color = brandBlue, this.onTap});
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, color: color, size: 18),
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(7),
+                    decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(icon, color: color, size: 18),
+                  ),
+                  if (onTap != null) const Icon(Icons.chevron_right, color: textMuted, size: 18),
+                ],
+              ),
+              const Spacer(),
+              Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: textDark), maxLines: 1, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 2),
+              Text(label, style: const TextStyle(color: textMuted, fontSize: 11.5, fontWeight: FontWeight.w500), maxLines: 2),
+            ],
           ),
-          const Spacer(),
-          Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: textDark), maxLines: 1, overflow: TextOverflow.ellipsis),
-          const SizedBox(height: 2),
-          Text(label, style: const TextStyle(color: textMuted, fontSize: 11.5, fontWeight: FontWeight.w500), maxLines: 2),
-        ],
+        ),
       ),
     );
   }
@@ -958,7 +1036,14 @@ String acquisitionOutreachMessage(Map<String, dynamic> row) {
 }
 
 class AcquisitionScreen extends StatefulWidget {
-  const AcquisitionScreen({super.key});
+  /// Opens the list already filtered to this acquisition_status (e.g. from
+  /// a Dashboard tile). Ignored when [initialMessagedFilter] is set.
+  final String? initialStatusFilter;
+  /// Opens the list already filtered by contact date instead of status:
+  /// 'today' = messaged today, 'all' = ever messaged. Used by the
+  /// Dashboard's "Messaged Today" / "Total Messaged" tiles.
+  final String? initialMessagedFilter;
+  const AcquisitionScreen({super.key, this.initialStatusFilter, this.initialMessagedFilter});
   @override
   State<AcquisitionScreen> createState() => _AcquisitionScreenState();
 }
@@ -973,11 +1058,16 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   List<String> _localities = ['All'];
   Timer? _debounce;
   final TextEditingController _searchCtrl = TextEditingController();
+  /// Non-null when the screen was opened from a Dashboard "messaged"
+  /// tile: 'today' or 'all'. Overrides _statusFilter until cleared.
+  String? _messagedFilter;
   static const _pageLimit = 150;
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialStatusFilter != null) _statusFilter = widget.initialStatusFilter!;
+    _messagedFilter = widget.initialMessagedFilter;
     _load();
     _loadLocalities();
   }
@@ -1015,17 +1105,33 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
       var builder = crm.from('acquisition_contacts').select();
-      if (_statusFilter != 'All') builder = builder.eq('acquisition_status', _statusFilter);
-      if (_localityFilter != 'All') builder = builder.eq('locality', _localityFilter);
+      var countFilter = crm.from('acquisition_contacts').select('id');
+      if (_messagedFilter != null) {
+        // Opened from the Dashboard's "Messaged Today" / "Total Messaged"
+        // tile — filter by contact date instead of status, across every
+        // status a messaged lead could be in.
+        if (_messagedFilter == 'today') {
+          builder = builder.gte('last_contact_at', todayStr);
+          countFilter = countFilter.gte('last_contact_at', todayStr);
+        } else {
+          builder = builder.not('last_contact_at', 'is', null);
+          countFilter = countFilter.not('last_contact_at', 'is', null);
+        }
+      } else if (_statusFilter != 'All') {
+        builder = builder.eq('acquisition_status', _statusFilter);
+        countFilter = countFilter.eq('acquisition_status', _statusFilter);
+      }
+      if (_localityFilter != 'All') {
+        builder = builder.eq('locality', _localityFilter);
+        countFilter = countFilter.eq('locality', _localityFilter);
+      }
       final q = _query.trim();
       if (q.isNotEmpty) {
         final like = '%$q%';
         builder = builder.or('owner_name.ilike.$like,phone.ilike.$like,locality.ilike.$like,property_description.ilike.$like');
       }
-      var countFilter = crm.from('acquisition_contacts').select('id');
-      if (_statusFilter != 'All') countFilter = countFilter.eq('acquisition_status', _statusFilter);
-      if (_localityFilter != 'All') countFilter = countFilter.eq('locality', _localityFilter);
       final countBuilder = countFilter.count(CountOption.exact);
       final data = await builder.order('created_at', ascending: false).limit(_pageLimit);
       final countRes = q.isEmpty ? await countBuilder : null;
@@ -1251,6 +1357,33 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                 children: [
                   AppSearchField(hint: 'Search name, phone, locality or property', controller: _searchCtrl, onChanged: _onSearchChanged),
                   if (_loading) const LinearProgressIndicator(minHeight: 2),
+                  if (_messagedFilter != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(color: brandBlue.withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.filter_alt, size: 16, color: brandBlue),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                _messagedFilter == 'today' ? 'Showing: Messaged Today' : 'Showing: Total Messaged (all time)',
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: brandBlue),
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () {
+                                setState(() => _messagedFilter = null);
+                                _load();
+                              },
+                              child: const Text('Clear', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: brandBlue)),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1266,8 +1399,11 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  FilterChipsRow(options: const ['All', ...acquisitionStatuses], selected: _statusFilter, onSelected: (v) {
-                    setState(() => _statusFilter = v);
+                  FilterChipsRow(options: const ['All', ...acquisitionStatuses], selected: _messagedFilter != null ? '' : _statusFilter, onSelected: (v) {
+                    setState(() {
+                      _statusFilter = v;
+                      _messagedFilter = null;
+                    });
                     _load();
                   }),
                   const SizedBox(height: 8),
@@ -1536,7 +1672,14 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
 const leadStatuses = ['New', 'Contacted', 'Interested', 'Follow-up', 'Booking Confirmed', 'Not Interested', 'Not Reachable', 'Converted', 'Closed'];
 
 class LeadsScreen extends StatefulWidget {
-  const LeadsScreen({super.key});
+  /// Opens the list already filtered to this lead status (e.g. from a
+  /// Dashboard tile like "New Leads").
+  final String? initialStatusFilter;
+  /// Opens the list already filtered to leads whose follow-up date is
+  /// today, regardless of status — used by the Dashboard's
+  /// "Follow-ups Today" tile.
+  final bool initialFollowupToday;
+  const LeadsScreen({super.key, this.initialStatusFilter, this.initialFollowupToday = false});
   @override
   State<LeadsScreen> createState() => _LeadsScreenState();
 }
@@ -1547,14 +1690,21 @@ class _LeadsScreenState extends State<LeadsScreen> {
   String _query = '';
   String _statusFilter = 'All';
   bool _submitting = false;
+  bool _followupTodayOnly = false;
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialStatusFilter != null) _statusFilter = widget.initialStatusFilter!;
+    _followupTodayOnly = widget.initialFollowupToday;
     _load();
   }
 
   List<Map<String, dynamic>> get _visible {
+    if (_followupTodayOnly) {
+      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+      return _rows.where((l) => (l['followup_date']?.toString() ?? '').startsWith(todayStr)).toList();
+    }
     return _rows.where((l) {
       if (_statusFilter != 'All' && (l['status']?.toString() ?? '') != _statusFilter) return false;
       if (_query.isEmpty) return true;
@@ -1697,8 +1847,31 @@ class _LeadsScreenState extends State<LeadsScreen> {
               child: Column(
                 children: [
                   AppSearchField(hint: 'Search source or remarks', onChanged: (v) => setState(() => _query = v)),
+                  if (_followupTodayOnly)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(color: brandBlue.withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.filter_alt, size: 16, color: brandBlue),
+                            const SizedBox(width: 6),
+                            const Expanded(child: Text('Showing: Follow-ups Today', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: brandBlue))),
+                            GestureDetector(onTap: () => setState(() => _followupTodayOnly = false), child: const Text('Clear', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: brandBlue))),
+                          ],
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 8),
-                  FilterChipsRow(options: const ['All', ...leadStatuses], selected: _statusFilter, onSelected: (v) => setState(() => _statusFilter = v)),
+                  FilterChipsRow(
+                    options: const ['All', ...leadStatuses],
+                    selected: _followupTodayOnly ? '' : _statusFilter,
+                    onSelected: (v) => setState(() {
+                      _statusFilter = v;
+                      _followupTodayOnly = false;
+                    }),
+                  ),
                   const SizedBox(height: 8),
                   Expanded(
                     child: visible.isEmpty
@@ -1743,7 +1916,10 @@ const agreementStatuses = [
 ];
 
 class AgreementsScreen extends StatefulWidget {
-  const AgreementsScreen({super.key});
+  /// Opens the list already filtered (e.g. from a Dashboard tile):
+  /// 'All' | 'Active' | 'Expiring Soon' | 'Completed' | 'Cancelled'.
+  final String? initialFilter;
+  const AgreementsScreen({super.key, this.initialFilter});
   @override
   State<AgreementsScreen> createState() => _AgreementsScreenState();
 }
@@ -1758,6 +1934,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialFilter != null) _filter = widget.initialFilter!;
     _load();
   }
 
@@ -2374,7 +2551,10 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
 // ---------------- TASKS ----------------
 
 class TasksScreen extends StatefulWidget {
-  const TasksScreen({super.key});
+  /// Opens the list already filtered (e.g. from the Dashboard's "Overdue
+  /// Tasks" tile): 'All' | 'Open' | 'Overdue' | 'Done'.
+  final String? initialFilter;
+  const TasksScreen({super.key, this.initialFilter});
   @override
   State<TasksScreen> createState() => _TasksScreenState();
 }
@@ -2389,6 +2569,7 @@ class _TasksScreenState extends State<TasksScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialFilter != null) _filter = widget.initialFilter!;
     _load();
   }
 
@@ -2615,7 +2796,10 @@ class _TasksScreenState extends State<TasksScreen> {
 // ---------------- PAYMENTS ----------------
 
 class PaymentsScreen extends StatefulWidget {
-  const PaymentsScreen({super.key});
+  /// Opens the list already filtered (e.g. from a Dashboard tile):
+  /// 'paid' or 'pending'. Null shows everything.
+  final String? initialStatusFilter;
+  const PaymentsScreen({super.key, this.initialStatusFilter});
   @override
   State<PaymentsScreen> createState() => _PaymentsScreenState();
 }
@@ -2624,11 +2808,18 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
   bool _submitting = false;
+  String? _statusFilter;
 
   @override
   void initState() {
     super.initState();
+    _statusFilter = widget.initialStatusFilter;
     _load();
+  }
+
+  List<Map<String, dynamic>> get _visible {
+    if (_statusFilter == null) return _rows;
+    return _rows.where((p) => (p['payment_status']?.toString() ?? '') == _statusFilter).toList();
   }
 
   Future<void> _load() async {
@@ -2747,6 +2938,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visible = _visible;
     return Scaffold(
       appBar: AppBar(title: const Text('Payments'), backgroundColor: brandBlue, foregroundColor: Colors.white),
       floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _paymentSheet(), child: const Icon(Icons.add, color: Colors.white)),
@@ -2754,24 +2946,46 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
-              child: _rows.isEmpty
-                  ? const _EmptyState(icon: Icons.payments_outlined, text: 'No payments recorded yet.')
-                  : ListView.builder(
-                      padding: const EdgeInsets.only(top: 12, bottom: 90),
-                      itemCount: _rows.length,
-                      itemBuilder: (context, i) {
-                        final p = _rows[i];
-                        final amt = (p['amount'] as num?)?.toDouble() ?? 0;
-                        return ListRowCard(
-                          leading: const InitialAvatar(text: '₹', color: successGreen),
-                          title: currency.format(amt),
-                          subtitle: '${p['payment_method'] ?? ''} · ${p['payment_date'] ?? ''}',
-                          onTap: () => _paymentSheet(existing: p),
-                          trailingTop: StatusPill(p['payment_status']?.toString() ?? ''),
-                          trailingBottom: RecordMenu(onEdit: () => _paymentSheet(existing: p), onDelete: () => _deletePayment(p)),
-                        );
-                      },
+              child: Column(
+                children: [
+                  if (_statusFilter != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(color: brandBlue.withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.filter_alt, size: 16, color: brandBlue),
+                            const SizedBox(width: 6),
+                            Expanded(child: Text('Showing: ${_statusFilter == 'paid' ? 'Payments Received' : 'Pending Payments'}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: brandBlue))),
+                            GestureDetector(onTap: () => setState(() => _statusFilter = null), child: const Text('Clear', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: brandBlue))),
+                          ],
+                        ),
+                      ),
                     ),
+                  Expanded(
+                    child: visible.isEmpty
+                        ? const _EmptyState(icon: Icons.payments_outlined, text: 'No payments recorded yet.')
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(top: 12, bottom: 90),
+                            itemCount: visible.length,
+                            itemBuilder: (context, i) {
+                              final p = visible[i];
+                              final amt = (p['amount'] as num?)?.toDouble() ?? 0;
+                              return ListRowCard(
+                                leading: const InitialAvatar(text: '₹', color: successGreen),
+                                title: currency.format(amt),
+                                subtitle: '${p['payment_method'] ?? ''} · ${p['payment_date'] ?? ''}',
+                                onTap: () => _paymentSheet(existing: p),
+                                trailingTop: StatusPill(p['payment_status']?.toString() ?? ''),
+                                trailingBottom: RecordMenu(onEdit: () => _paymentSheet(existing: p), onDelete: () => _deletePayment(p)),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
     );
   }
