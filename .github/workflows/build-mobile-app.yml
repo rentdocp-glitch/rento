@@ -108,9 +108,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "native-build-${{ github.run_id }}" \
-            "build/app/outputs/flutter-apk/app-release.apk" \
-            --repo "${{ github.repository }}" \
-            --title "Native app build ${{ github.run_id }}" \
-            --notes "Automated unsigned build for local signing." \
-            --target "${{ github.sha }}"
+          # Tag the release with the app's own versionName+versionCode (read
+          # straight from build.gradle) so the app's in-app update checker
+          # can compare "releases/latest" against what's installed and know
+          # whether a newer build actually exists, without any extra state.
+          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle)
+          VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' android/app/build.gradle)
+          TAG="v${VERSION_NAME}+${VERSION_CODE}"
+          # If this exact version was already released (e.g. a re-run without
+          # bumping versionCode), replace its asset instead of failing.
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "build/app/outputs/flutter-apk/app-release.apk" \
+              --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" \
+              "build/app/outputs/flutter-apk/app-release.apk" \
+              --repo "${{ github.repository }}" \
+              --title "RENTO CRM v${VERSION_NAME} (build ${VERSION_CODE})" \
+              --notes "Automated release build ${{ github.run_id }} — commit ${{ github.sha }}." \
+              --target "${{ github.sha }}"
+          fi

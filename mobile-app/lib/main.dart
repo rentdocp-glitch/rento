@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -19,6 +22,98 @@ SupabaseClient get supabase => Supabase.instance.client;
 SupabaseQuerySchema get crm => supabase.schema('rent_crm');
 final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 final dfmt = DateFormat('dd MMM yyyy');
+
+// ---------------- IN-APP UPDATE CHECK ----------------
+// This APK is sideloaded (not on the Play Store), so Android never updates
+// it on its own. Instead, every CI build publishes a GitHub Release tagged
+// "v<versionName>+<versionCode>" with the signed APK attached (same
+// permanent signing key every time, so installing the new one always
+// updates in place and keeps all data). On launch, the Dashboard quietly
+// asks GitHub for the latest release and compares its versionCode against
+// what's actually installed; if there's a newer one, it shows a small
+// banner with a one-tap download link. No account, server, or paid service
+// needed — just the repo's own public releases.
+const _githubRepoForUpdates = 'rentdocp-glitch/rento';
+
+class AppUpdateInfo {
+  final String versionName;
+  final int versionCode;
+  final String downloadUrl;
+  AppUpdateInfo({required this.versionName, required this.versionCode, required this.downloadUrl});
+}
+
+/// Returns update info if a newer signed APK is published on GitHub than
+/// the one currently installed, otherwise null. Never throws — any network
+/// or parsing failure just means "no update banner today", silently.
+Future<AppUpdateInfo?> checkForAppUpdate() async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    final installedCode = int.tryParse(info.buildNumber) ?? 0;
+    final res = await http
+        .get(
+          Uri.parse('https://api.github.com/repos/$_githubRepoForUpdates/releases/latest'),
+          headers: {'Accept': 'application/vnd.github+json'},
+        )
+        .timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) return null;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final tag = body['tag_name']?.toString() ?? '';
+    // Tag format from CI: v2.8.0+900010
+    final m = RegExp(r'^v?([\d.]+)\+(\d+)$').firstMatch(tag);
+    if (m == null) return null;
+    final remoteName = m.group(1)!;
+    final remoteCode = int.tryParse(m.group(2)!) ?? 0;
+    if (remoteCode <= installedCode) return null;
+    final assets = (body['assets'] as List?) ?? [];
+    String? apkUrl;
+    for (final a in assets) {
+      final name = (a as Map<String, dynamic>)['name']?.toString() ?? '';
+      if (name.toLowerCase().endsWith('.apk')) {
+        apkUrl = a['browser_download_url']?.toString();
+        break;
+      }
+    }
+    if (apkUrl == null) return null;
+    return AppUpdateInfo(versionName: remoteName, versionCode: remoteCode, downloadUrl: apkUrl);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Small dismissible banner shown when a newer build is available. Tapping
+/// "Update" opens the APK's direct GitHub download link in the browser —
+/// Android downloads it and the usual "tap to install" notification takes
+/// over from there, same as any manual APK install.
+class UpdateBanner extends StatelessWidget {
+  final AppUpdateInfo info;
+  final VoidCallback onDismiss;
+  const UpdateBanner({super.key, required this.info, required this.onDismiss});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: successGreen.withOpacity(0.1), borderRadius: BorderRadius.circular(12), border: Border.all(color: successGreen.withOpacity(0.3))),
+      child: Row(
+        children: [
+          const Icon(Icons.system_update_alt, color: successGreen, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'New version available: v${info.versionName}',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: textDark),
+            ),
+          ),
+          TextButton(
+            onPressed: () => launchUrl(Uri.parse(info.downloadUrl), mode: LaunchMode.externalApplication),
+            child: const Text('Update', style: TextStyle(fontWeight: FontWeight.w700, color: successGreen)),
+          ),
+          IconButton(onPressed: onDismiss, icon: const Icon(Icons.close, size: 18, color: textMuted), padding: EdgeInsets.zero, constraints: const BoxConstraints()),
+        ],
+      ),
+    );
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -550,11 +645,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Map<String, int> _counts = {};
   Map<String, double> _money = {};
   bool _loading = true;
+  AppUpdateInfo? _updateInfo;
 
   @override
   void initState() {
     super.initState();
     _load();
+    checkForAppUpdate().then((u) {
+      if (mounted && u != null) setState(() => _updateInfo = u);
+    });
   }
 
   Future<void> _load() async {
@@ -648,6 +747,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                 children: [
+                  if (_updateInfo != null) UpdateBanner(info: _updateInfo!, onDismiss: () => setState(() => _updateInfo = null)),
                   Text('Live snapshot of your business, right now.', style: const TextStyle(color: textMuted, fontSize: 13)),
                   const SizedBox(height: 16),
                   const Text('Quick actions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
