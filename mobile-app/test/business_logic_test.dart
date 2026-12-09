@@ -337,7 +337,7 @@ void main() {
       });
       expect(msg, contains('Namaste Suresh ji,'));
       expect(msg, contains('aapki 2 BHK property Shree Residency (Flat 204), Narhe (₹18,000/month) ke baare mein.'));
-      expect(msg, contains('Reply *Haan* ya *Nahi*'));
+      expect(msg, contains('Reply karein *Haan* ya *Nahi*'));
       expect(msg.length, lessThan(230)); // short on purpose — see function doc
     });
 
@@ -353,7 +353,7 @@ void main() {
       final msg = acquisitionOutreachMessage({'phone': '9999999999'});
       expect(msg, startsWith('Namaste Sir/Ma\'am,'));
       expect(msg, contains('aapki property ke baare mein.'));
-      expect(msg, contains('rent agreement chahiye? Reply *Haan* ya *Nahi*'));
+      expect(msg, contains('rent agreement chahiye? Reply karein *Haan* ya *Nahi*'));
     });
 
     test('never implies a tenant is finalized or an agreement is pending', () {
