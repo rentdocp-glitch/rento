@@ -62,6 +62,105 @@ export async function createLeadAction(formData: FormData): Promise<LeadActionRe
   return { success: true };
 }
 
+export interface BulkLeadRow {
+  customer_name: string;
+  customer_mobile: string;
+  lead_type: string;
+  source?: string;
+  followup_date?: string;
+  remarks?: string;
+}
+
+export interface BulkLeadResult {
+  added: number;
+  skipped: number;
+  errors: string[];
+}
+
+export async function bulkCreateLeadsAction(rows: BulkLeadRow[]): Promise<BulkLeadResult> {
+  const result: BulkLeadResult = { added: 0, skipped: 0, errors: [] };
+
+  if (!rows || rows.length === 0) {
+    return { added: 0, skipped: 0, errors: ["Koi row nahi mili. Pehle data paste ya upload karein."] };
+  }
+  if (rows.length > 500) {
+    return { added: 0, skipped: 0, errors: ["Ek baar mein 500 se zyada leads upload na karein. List ko chhote parts mein baantein."] };
+  }
+
+  const supabase = await createClient();
+
+  for (let i = 0; i < rows.length; i++) {
+    const rowNum = i + 1;
+    const parsed = leadSchema.safeParse({
+      customer_name: rows[i].customer_name,
+      customer_mobile: rows[i].customer_mobile,
+      lead_type: (rows[i].lead_type || "tenant").toLowerCase(),
+      source: rows[i].source || "",
+      followup_date: rows[i].followup_date || "",
+      remarks: rows[i].remarks || "",
+    });
+
+    if (!parsed.success) {
+      result.skipped++;
+      result.errors.push(`Row ${rowNum}: ${parsed.error.issues[0]?.message || "data galat hai"}`);
+      continue;
+    }
+
+    try {
+      let customerId: string;
+      const { data: existing } = await supabase
+        .from("customers")
+        .select("id")
+        .eq("mobile", parsed.data.customer_mobile)
+        .maybeSingle();
+
+      if (existing) {
+        customerId = existing.id;
+      } else {
+        const { data: created, error: createErr } = await supabase
+          .from("customers")
+          .insert({
+            full_name: parsed.data.customer_name,
+            mobile: parsed.data.customer_mobile,
+            customer_type: parsed.data.lead_type,
+          })
+          .select("id")
+          .single();
+        if (createErr || !created) {
+          result.skipped++;
+          result.errors.push(`Row ${rowNum} (${parsed.data.customer_mobile}): ${createErr?.message || "customer save fail"}`);
+          continue;
+        }
+        customerId = created.id;
+      }
+
+      const { error: leadErr } = await supabase.from("leads").insert({
+        customer_id: customerId,
+        lead_type: parsed.data.lead_type,
+        source: parsed.data.source || "Bulk Upload",
+        status: "New" as LeadStatus,
+        followup_date: parsed.data.followup_date || null,
+        remarks: parsed.data.remarks || null,
+      });
+
+      if (leadErr) {
+        result.skipped++;
+        result.errors.push(`Row ${rowNum} (${parsed.data.customer_mobile}): ${leadErr.message}`);
+        continue;
+      }
+
+      result.added++;
+    } catch (e) {
+      result.skipped++;
+      result.errors.push(`Row ${rowNum}: ${e instanceof Error ? e.message : "unexpected error"}`);
+    }
+  }
+
+  revalidatePath("/leads");
+  revalidatePath("/dashboard");
+  return result;
+}
+
 export async function updateLeadStatusAction(leadId: string, status: LeadStatus) {
   const supabase = await createClient();
   const { error } = await supabase.from("leads").update({ status }).eq("id", leadId);
