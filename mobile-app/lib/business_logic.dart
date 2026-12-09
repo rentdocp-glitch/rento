@@ -291,7 +291,16 @@ String acquisitionOutreachMessage(Map<String, dynamic> row) {
   if (propertyPhrase != null) propertyMention = '$propertyMention $propertyPhrase';
   if (price != null) propertyMention = '$propertyMention ($price)';
 
-  return '$greeting Doorstep Rent Agreement (Pune) se — aapki $propertyMention ke baare mein.\n\n'
-      'Iske liye rent agreement chahiye? Reply karein *Haan* ya *Nahi* 🙂\n\n'
+  // Business-name header on its own two lines, then a direct question
+  // ("has this got rented out?") rather than a generic greeting, then the
+  // doorstep-representative value prop, then a plain "Yes" CTA — per
+  // owner's 10 Dec 2026 rework request, confirmed with samples before
+  // shipping.
+  return 'Online Rent Agreement Service\n'
+      '(Doorstep Service Pune)\n\n'
+      '$greeting aapki $propertyMention rent ke liye thi — kya ye rent out ho gayi hai?\n\n'
+      'Agar haan, to rent agreement hona zaroori hota hai, isse aap aur kiraydar dono protect rehte hain. '
+      'Hamara representative aapke convenient time par aapki location par aakar agreement bana dega.\n\n'
+      'Agreement banana hai to *Yes* likhiye, hamari team aapko call karegi.\n\n'
       '93562 21329';
 }

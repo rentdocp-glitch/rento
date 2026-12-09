@@ -326,7 +326,7 @@ void main() {
   });
 
   group('acquisitionOutreachMessage', () {
-    test('is short and asks a plain yes/no question', () {
+    test('leads with the business name header, then a direct rented-out question', () {
       final msg = acquisitionOutreachMessage({
         'owner_name': 'Suresh Patil',
         'society_name': 'Shree Residency',
@@ -335,15 +335,21 @@ void main() {
         'bhk': '2 BHK',
         'price_text': '₹18,000/month',
       });
-      expect(msg, contains('Namaste Suresh ji,'));
-      expect(msg, contains('aapki 2 BHK property Shree Residency (Flat 204), Narhe (₹18,000/month) ke baare mein.'));
-      expect(msg, contains('Reply karein *Haan* ya *Nahi*'));
-      expect(msg.length, lessThan(230)); // short on purpose — see function doc
+      expect(msg, startsWith('Online Rent Agreement Service\n(Doorstep Service Pune)'));
+      expect(
+        msg,
+        contains(
+          'Namaste Suresh ji, aapki 2 BHK property Shree Residency (Flat 204), Narhe (₹18,000/month) '
+          'rent ke liye thi — kya ye rent out ho gayi hai?',
+        ),
+      );
+      expect(msg, contains('Agreement banana hai to *Yes* likhiye, hamari team aapko call karegi.'));
+      expect(msg, contains('93562 21329'));
     });
 
     test('drops the BHK/price/property parts the record does not have', () {
       final msg = acquisitionOutreachMessage({'owner_name': 'Suresh Patil', 'locality': 'Narhe'});
-      expect(msg, contains('aapki property Narhe ke baare mein.'));
+      expect(msg, contains('aapki property Narhe rent ke liye thi — kya ye rent out ho gayi hai?'));
       expect(msg, isNot(contains('Deposit')));
       expect(msg, isNot(contains('null')));
       expect(msg, isNot(contains('N/A')));
@@ -351,9 +357,9 @@ void main() {
 
     test('falls back to a plain "aapki property" with no property data at all', () {
       final msg = acquisitionOutreachMessage({'phone': '9999999999'});
-      expect(msg, startsWith('Namaste Sir/Ma\'am,'));
-      expect(msg, contains('aapki property ke baare mein.'));
-      expect(msg, contains('rent agreement chahiye? Reply karein *Haan* ya *Nahi*'));
+      expect(msg, startsWith('Online Rent Agreement Service\n(Doorstep Service Pune)'));
+      expect(msg, contains('Namaste Sir/Ma\'am, aapki property rent ke liye thi — kya ye rent out ho gayi hai?'));
+      expect(msg, contains('Agreement banana hai to *Yes* likhiye'));
     });
 
     test('never implies a tenant is finalized or an agreement is pending', () {
