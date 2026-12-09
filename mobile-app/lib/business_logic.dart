@@ -191,3 +191,98 @@ bool isSameDayAs(String? isoDate, DateTime now) {
   final todayStr = now.toIso8601String().substring(0, 10);
   return isoDate.startsWith(todayStr);
 }
+
+/// Trims [raw] and returns it, or null if it's missing/blank. Small helper
+/// so every field-presence check below reads the same way.
+String? _presentOrNull(dynamic raw) {
+  final s = raw?.toString().trim();
+  return (s == null || s.isEmpty) ? null : s;
+}
+
+/// Builds the "Flat 204, Floor 2" style fragment from an acquisition
+/// contact's flat_no/floor fields. Returns null when neither is present —
+/// never invents a flat/floor that isn't on the record.
+String? _flatFloorFragment({String? flatNo, String? floor}) {
+  final parts = [
+    if (flatNo != null) 'Flat $flatNo',
+    if (floor != null) 'Floor $floor',
+  ];
+  return parts.isEmpty ? null : parts.join(', ');
+}
+
+/// Builds the one-line "where this property is" phrase used by
+/// [acquisitionOutreachMessage], from whichever of society/flat/floor/
+/// locality/description this single row actually has. Never pulls from
+/// any other row, and never fabricates a part that's missing — it just
+/// falls through to the next best thing that's actually on the record,
+/// down to returning null when there's nothing to identify the property
+/// by (the caller then omits the property-reference line entirely rather
+/// than printing something vague or blank).
+String? acquisitionPropertyPhrase({
+  String? societyName,
+  String? flatNo,
+  String? floor,
+  String? locality,
+  String? propertyDescription,
+}) {
+  final society = _presentOrNull(societyName);
+  final flatFloor = _flatFloorFragment(flatNo: _presentOrNull(flatNo), floor: _presentOrNull(floor));
+  final loc = _presentOrNull(locality);
+  final desc = _presentOrNull(propertyDescription);
+
+  String? societyPart;
+  if (society != null) {
+    societyPart = flatFloor == null ? society : '$society ($flatFloor)';
+  }
+
+  if (societyPart != null) return loc == null ? societyPart : '$societyPart, $loc';
+  if (loc != null) return loc;
+  if (desc != null) return desc;
+  return null;
+}
+
+/// First-touch WhatsApp message for a scraped owner lead (an
+/// `acquisition_contacts` row), personalized with this one property's own
+/// verified details — never another row's. Fields that aren't on the
+/// record (no BHK, no price, no society) are silently left out of the
+/// message rather than shown as blank/placeholder text, and nothing here
+/// ever states or implies a tenant has been finalized or an agreement is
+/// pending — the message only ever offers the service.
+///
+/// [row] is the acquisition_contacts row as loaded by AcquisitionScreen
+/// (owner_name, phone, locality, society_name, flat_no, floor,
+/// property_description, bhk, sqft, price_text, ...). Only read here,
+/// never written — sending/logging stays with the existing
+/// WhatsAppActionButton + openWhatsAppChat flow, unchanged.
+String acquisitionOutreachMessage(Map<String, dynamic> row) {
+  final ownerName = _presentOrNull(row['owner_name']);
+  final firstName = ownerName?.split(' ').first;
+  final greeting = firstName == null ? 'Hello Sir/Ma\'am,' : 'Hello $firstName ji,';
+
+  final propertyPhrase = acquisitionPropertyPhrase(
+    societyName: row['society_name']?.toString(),
+    flatNo: row['flat_no']?.toString(),
+    floor: row['floor']?.toString(),
+    locality: row['locality']?.toString(),
+    propertyDescription: row['property_description']?.toString(),
+  );
+  final propertyLine = propertyPhrase == null ? '' : '\n\nThis is regarding your property at $propertyPhrase.';
+
+  // Optional one-line detail — BHK and the listed price, only when the
+  // record actually has them. Never a placeholder, never "N/A".
+  final bhk = _presentOrNull(row['bhk']);
+  final price = _presentOrNull(row['price_text']);
+  final details = [if (bhk != null) bhk, if (price != null) price];
+  final detailLine = details.isEmpty ? '' : '\nWe noticed it is listed as ${details.join(' · ')}.';
+
+  return '$greeting\n\n'
+      'Greetings from Doorstep Rent Agreement, Pune.'
+      '$propertyLine'
+      '$detailLine\n\n'
+      'We help property owners and tenants with rent agreement preparation and registration services at their doorstep.\n\n'
+      'If you are planning to rent out this property or need a rent agreement, we would be happy to assist you.\n\n'
+      'Would you like to know more about our service?\n\n'
+      'Regards,\n'
+      'Doorstep Rent Agreement Team\n'
+      'Pune & PCMC';
+}

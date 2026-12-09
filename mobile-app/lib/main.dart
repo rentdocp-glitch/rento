@@ -1133,15 +1133,11 @@ const acquisitionStatuses = [
   'Converted', 'Not Interested', 'Invalid Number', 'Do Not Contact',
 ];
 
-/// First-touch WhatsApp message for a scraped owner lead. Owner-approved
-/// professional English template (replaces the earlier Hinglish draft) —
-/// addresses the owner by name, and positions the service as hassle-free
-/// doorstep assistance rather than a cold sales pitch.
-String acquisitionOutreachMessage(Map<String, dynamic> row) {
-  final name = (row['owner_name']?.toString().trim().isNotEmpty ?? false) ? row['owner_name'].toString().split(' ').first : '';
-  final greeting = name.isEmpty ? 'Hello Sir/Ma\'am,' : 'Hello $name ji,';
-  return '$greeting\n\nGreetings from Doorstep Rent Agreement, Pune.\n\nWe help property owners and tenants with rent agreement preparation and registration services at their doorstep.\n\nIf you are planning to rent out your flat or need a rent agreement, we would be happy to assist you.\n\nWould you like to know more about our service?\n\nRegards,\nDoorstep Rent Agreement Team\nPune & PCMC';
-}
+// acquisitionOutreachMessage(row) now lives in business_logic.dart (pure,
+// unit-tested) — personalizes the first-touch message with this row's own
+// property details (society/flat/floor/locality/BHK/price), hiding any
+// that aren't on the record. Same call sites, same behavior for rows with
+// no property data (falls back to the original generic greeting).
 
 class AcquisitionScreen extends StatefulWidget {
   /// Opens the list already filtered to this acquisition_status (e.g. from

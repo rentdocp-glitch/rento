@@ -288,4 +288,91 @@ void main() {
       expect(cheap.governmentTotal, expensive.governmentTotal); // government portion never changes with service fee
     });
   });
+
+  group('acquisitionPropertyPhrase', () {
+    test('prefers society + flat/floor + locality when all are present', () {
+      final phrase = acquisitionPropertyPhrase(
+        societyName: 'Shree Residency',
+        flatNo: '204',
+        floor: '2',
+        locality: 'Narhe',
+      );
+      expect(phrase, 'Shree Residency (Flat 204, Floor 2), Narhe');
+    });
+
+    test('drops the flat/floor parenthetical when neither is on the record', () {
+      final phrase = acquisitionPropertyPhrase(societyName: 'Shree Residency', locality: 'Narhe');
+      expect(phrase, 'Shree Residency, Narhe');
+    });
+
+    test('falls back to locality alone when there is no society', () {
+      final phrase = acquisitionPropertyPhrase(locality: 'Dhayari');
+      expect(phrase, 'Dhayari');
+    });
+
+    test('falls back to the free-text property description as a last resort', () {
+      final phrase = acquisitionPropertyPhrase(propertyDescription: '2BHK near Katraj chowk');
+      expect(phrase, '2BHK near Katraj chowk');
+    });
+
+    test('returns null rather than inventing a property reference', () {
+      expect(acquisitionPropertyPhrase(), isNull);
+    });
+
+    test('blank strings are treated the same as missing fields', () {
+      final phrase = acquisitionPropertyPhrase(societyName: '  ', locality: 'Wakad');
+      expect(phrase, 'Wakad');
+    });
+  });
+
+  group('acquisitionOutreachMessage', () {
+    test('includes the property line when society/locality are present', () {
+      final msg = acquisitionOutreachMessage({
+        'owner_name': 'Suresh Patil',
+        'society_name': 'Shree Residency',
+        'flat_no': '204',
+        'locality': 'Narhe',
+        'bhk': '2 BHK',
+        'price_text': '₹18,000/month',
+      });
+      expect(msg, contains('Hello Suresh ji,'));
+      expect(msg, contains('This is regarding your property at Shree Residency (Flat 204), Narhe.'));
+      expect(msg, contains('We noticed it is listed as 2 BHK · ₹18,000/month.'));
+    });
+
+    test('never shows a deposit/field the record does not have', () {
+      final msg = acquisitionOutreachMessage({'owner_name': 'Suresh Patil', 'locality': 'Narhe'});
+      expect(msg, isNot(contains('Deposit')));
+      expect(msg, isNot(contains('null')));
+      expect(msg, isNot(contains('N/A')));
+    });
+
+    test('falls back to the original generic greeting with no property data at all', () {
+      final msg = acquisitionOutreachMessage({'phone': '9999999999'});
+      expect(msg, startsWith('Hello Sir/Ma\'am,'));
+      expect(msg, isNot(contains('This is regarding your property')));
+      expect(msg, isNot(contains('We noticed it is listed')));
+      expect(msg, contains('If you are planning to rent out this property or need a rent agreement'));
+    });
+
+    test('never implies a tenant is finalized or an agreement is pending', () {
+      final msg = acquisitionOutreachMessage({'owner_name': 'Anita Deshmukh', 'locality': 'Baner'});
+      expect(msg.toLowerCase(), isNot(contains('tenant')));
+      expect(msg.toLowerCase(), isNot(contains('agreement is pending')));
+      expect(msg.toLowerCase(), isNot(contains('finalized')));
+    });
+
+    test('uses only this row\'s own fields, never mixing in another property\'s data', () {
+      final rowA = {'owner_name': 'Ravi Kumar', 'society_name': 'Green Park', 'locality': 'Hinjewadi', 'bhk': '1 BHK'};
+      final rowB = {'owner_name': 'Meena Joshi', 'society_name': 'Lake View', 'locality': 'Wakad', 'bhk': '3 BHK'};
+      final msgA = acquisitionOutreachMessage(rowA);
+      final msgB = acquisitionOutreachMessage(rowB);
+      expect(msgA, contains('Green Park'));
+      expect(msgA, isNot(contains('Lake View')));
+      expect(msgA, isNot(contains('Meena')));
+      expect(msgB, contains('Lake View'));
+      expect(msgB, isNot(contains('Green Park')));
+      expect(msgB, isNot(contains('Ravi')));
+    });
+  });
 }
