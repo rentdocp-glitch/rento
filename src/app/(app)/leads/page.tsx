@@ -10,6 +10,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { LeadFormDialog } from "@/components/features/leads/lead-form-dialog";
+import { LeadBulkUploadDialog } from "@/components/features/leads/lead-bulk-upload-dialog";
 import { LeadStatusSelect } from "@/components/features/leads/lead-status-select";
 import { LeadAssignSelect } from "@/components/features/leads/lead-assign-select";
 import { formatDateDMY } from "@/lib/utils";
@@ -50,7 +51,10 @@ export default async function LeadsPage({
           <h1 className="text-xl font-semibold">Leads</h1>
           <p className="text-sm text-gray-500">Owner aur tenant enquiries.</p>
         </div>
-        <LeadFormDialog />
+        <div className="flex gap-2">
+          <LeadBulkUploadDialog />
+          <LeadFormDialog />
+        </div>
       </div>
 
       <Card>
