@@ -4253,11 +4253,11 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
   bool _sharing = false;
 
   // Duration quick-picks shown as chips next to the Months field — these
-  // are the three agreement lengths the owner actually books (6-month
-  // short lets, the standard 11-month leave & license, and a 22-month /
-  // 2 x 11-month combined booking). Purely a tap-to-fill convenience;
-  // the Months field stays freely editable either way.
-  static const _monthQuickPicks = [6, 11, 22];
+  // are the agreement lengths the owner actually books (the standard
+  // 11-month leave & license, and a 22-month / 2 x 11-month combined
+  // booking). Purely a tap-to-fill convenience; the Months field stays
+  // freely editable either way.
+  static const _monthQuickPicks = [11, 22];
 
   // Digits-only input — the simplest reliable way to keep every amount
   // field a valid, non-negative number: there is no keystroke that can
