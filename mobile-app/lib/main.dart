@@ -5015,6 +5015,16 @@ const _acqImportFields = [
   'property_description', 'locality', 'pincode', 'bhk', 'sqft', 'price_text', 'remarks',
 ];
 
+// Sample format for the "Copy sample format" button below — header row matches
+// _acqImportFields exactly (so column auto-mapping on paste works perfectly),
+// plus 2 example rows showing what each column should look like. Owner can
+// copy this into Google Sheets/Excel as a starting template, fill in real
+// data, then copy+paste those rows back into the import box above.
+const _acqSampleCsv =
+    'owner_name,phone,property_type,society_name,flat_no,floor,road,property_description,locality,pincode,bhk,sqft,price_text,remarks\n'
+    'Rajesh Kumar,9876543210,Residential,Shree Sai Apartments,A-304,3rd Floor,Sinhagad Road,2BHK flat near market,Sinhagad Road,411041,2,850,13500,Interested in long term tenant\n'
+    'Priya Sharma,9823456789,Residential,Om Sai Residency,B-12,1st Floor,Narhe Gaon Road,1BHK newly renovated,Narhe,411041,1,550,10000,Called once no response';
+
 class AcquisitionImportScreen extends StatefulWidget {
   const AcquisitionImportScreen({super.key});
   @override
@@ -5168,6 +5178,22 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
             'Copy rows (with a header row) from Google Sheets or Excel, then paste them below. '
             'Existing phone numbers are automatically skipped — nothing gets imported twice.',
             style: TextStyle(fontSize: 12.5, color: textMuted),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.copy_all_outlined, size: 18),
+              label: const Text('Copy sample format'),
+              onPressed: () async {
+                await Clipboard.setData(const ClipboardData(text: _acqSampleCsv));
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Sample format copied — paste it into Google Sheets/Excel as a template'),
+                  ));
+                }
+              },
+            ),
           ),
           const SizedBox(height: 12),
           TextField(controller: _labelCtrl, decoration: const InputDecoration(labelText: 'Batch label', border: OutlineInputBorder(), isDense: true)),
