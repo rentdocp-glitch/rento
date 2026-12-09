@@ -326,7 +326,7 @@ void main() {
   });
 
   group('acquisitionOutreachMessage', () {
-    test('includes the property line when society/locality are present', () {
+    test('is short and asks a plain yes/no question', () {
       final msg = acquisitionOutreachMessage({
         'owner_name': 'Suresh Patil',
         'society_name': 'Shree Residency',
@@ -335,24 +335,25 @@ void main() {
         'bhk': '2 BHK',
         'price_text': '₹18,000/month',
       });
-      expect(msg, contains('Hello Suresh ji,'));
-      expect(msg, contains('This is regarding your property at Shree Residency (Flat 204), Narhe.'));
-      expect(msg, contains('We noticed it is listed as 2 BHK · ₹18,000/month.'));
+      expect(msg, contains('Hi Suresh ji,'));
+      expect(msg, contains('regarding your 2 BHK property at Shree Residency (Flat 204), Narhe (₹18,000/month).'));
+      expect(msg, contains('Reply *Yes* or *No*'));
+      expect(msg.length, lessThan(220)); // short on purpose — see function doc
     });
 
-    test('never shows a deposit/field the record does not have', () {
+    test('drops the BHK/price/property parts the record does not have', () {
       final msg = acquisitionOutreachMessage({'owner_name': 'Suresh Patil', 'locality': 'Narhe'});
+      expect(msg, contains('regarding your property at Narhe.'));
       expect(msg, isNot(contains('Deposit')));
       expect(msg, isNot(contains('null')));
       expect(msg, isNot(contains('N/A')));
     });
 
-    test('falls back to the original generic greeting with no property data at all', () {
+    test('falls back to a plain "your property" with no property data at all', () {
       final msg = acquisitionOutreachMessage({'phone': '9999999999'});
-      expect(msg, startsWith('Hello Sir/Ma\'am,'));
-      expect(msg, isNot(contains('This is regarding your property')));
-      expect(msg, isNot(contains('We noticed it is listed')));
-      expect(msg, contains('If you are planning to rent out this property or need a rent agreement'));
+      expect(msg, startsWith('Hi Sir/Ma\'am,'));
+      expect(msg, contains('regarding your property.'));
+      expect(msg, contains('Need a rent agreement for this? Reply *Yes* or *No*'));
     });
 
     test('never implies a tenant is finalized or an agreement is pending', () {

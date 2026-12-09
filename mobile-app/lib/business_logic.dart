@@ -241,13 +241,23 @@ String? acquisitionPropertyPhrase({
   return null;
 }
 
-/// First-touch WhatsApp message for a scraped owner lead (an
+/// Short, yes/no first-touch WhatsApp message for a scraped owner lead (an
 /// `acquisition_contacts` row), personalized with this one property's own
 /// verified details — never another row's. Fields that aren't on the
-/// record (no BHK, no price, no society) are silently left out of the
-/// message rather than shown as blank/placeholder text, and nothing here
-/// ever states or implies a tenant has been finalized or an agreement is
-/// pending — the message only ever offers the service.
+/// record (no BHK, no price, no society) are silently left out rather
+/// than shown as blank/placeholder text, and nothing here ever states or
+/// implies a tenant has been finalized or an agreement is pending — the
+/// message only ever asks whether the owner wants the service, with a
+/// plain Yes/No reply. Short on purpose: a shorter, clearly personal
+/// message is both easier for the owner to answer with one tap and safer
+/// against WhatsApp's spam/rate-limit detection than a long templated
+/// paragraph (the business has already been 24h-blocked once for
+/// identical, rapid-fire long messages).
+///
+/// The app's own "Got a WhatsApp reply?" sheet (AcquisitionScreen) already
+/// has big one-tap "Yes, Interested" / "No, Not Interested" buttons that
+/// match this message's own Yes/No question — staff tap whichever the
+/// owner actually replied, nothing here marks a status automatically.
 ///
 /// [row] is the acquisition_contacts row as loaded by AcquisitionScreen
 /// (owner_name, phone, locality, society_name, flat_no, floor,
@@ -257,7 +267,7 @@ String? acquisitionPropertyPhrase({
 String acquisitionOutreachMessage(Map<String, dynamic> row) {
   final ownerName = _presentOrNull(row['owner_name']);
   final firstName = ownerName?.split(' ').first;
-  final greeting = firstName == null ? 'Hello Sir/Ma\'am,' : 'Hello $firstName ji,';
+  final greeting = firstName == null ? 'Hi Sir/Ma\'am,' : 'Hi $firstName ji,';
 
   final propertyPhrase = acquisitionPropertyPhrase(
     societyName: row['society_name']?.toString(),
@@ -266,23 +276,17 @@ String acquisitionOutreachMessage(Map<String, dynamic> row) {
     locality: row['locality']?.toString(),
     propertyDescription: row['property_description']?.toString(),
   );
-  final propertyLine = propertyPhrase == null ? '' : '\n\nThis is regarding your property at $propertyPhrase.';
 
-  // Optional one-line detail — BHK and the listed price, only when the
-  // record actually has them. Never a placeholder, never "N/A".
+  // "property" / "2 BHK property" / "property at X" / "2 BHK property at
+  // X" / "2 BHK property at X (₹18,000/month)" — each part only appears
+  // when this row actually has it.
   final bhk = _presentOrNull(row['bhk']);
   final price = _presentOrNull(row['price_text']);
-  final details = [if (bhk != null) bhk, if (price != null) price];
-  final detailLine = details.isEmpty ? '' : '\nWe noticed it is listed as ${details.join(' · ')}.';
+  var propertyMention = bhk == null ? 'property' : '$bhk property';
+  if (propertyPhrase != null) propertyMention = '$propertyMention at $propertyPhrase';
+  if (price != null) propertyMention = '$propertyMention ($price)';
 
-  return '$greeting\n\n'
-      'Greetings from Doorstep Rent Agreement, Pune.'
-      '$propertyLine'
-      '$detailLine\n\n'
-      'We help property owners and tenants with rent agreement preparation and registration services at their doorstep.\n\n'
-      'If you are planning to rent out this property or need a rent agreement, we would be happy to assist you.\n\n'
-      'Would you like to know more about our service?\n\n'
-      'Regards,\n'
-      'Doorstep Rent Agreement Team\n'
-      'Pune & PCMC';
+  return '$greeting Doorstep Rent Agreement (Pune) here — regarding your $propertyMention.\n\n'
+      'Need a rent agreement for this? Reply *Yes* or *No* 🙂\n\n'
+      '93562 21329';
 }
