@@ -254,9 +254,14 @@ String? acquisitionPropertyPhrase({
 /// paragraph (the business has already been 24h-blocked once for
 /// identical, rapid-fire long messages).
 ///
+/// Hinglish (Romanized Hindi), per owner's 10 Dec 2026 request — matches
+/// the Hinglish tone already used in the business's social captions
+/// (GROWTH_MASTER_TRACKER's READY-TO-PASTE CAPTIONS), rather than the
+/// earlier English-only wording.
+///
 /// The app's own "Got a WhatsApp reply?" sheet (AcquisitionScreen) already
 /// has big one-tap "Yes, Interested" / "No, Not Interested" buttons that
-/// match this message's own Yes/No question — staff tap whichever the
+/// match this message's own Haan/Nahi question — staff tap whichever the
 /// owner actually replied, nothing here marks a status automatically.
 ///
 /// [row] is the acquisition_contacts row as loaded by AcquisitionScreen
@@ -267,7 +272,7 @@ String? acquisitionPropertyPhrase({
 String acquisitionOutreachMessage(Map<String, dynamic> row) {
   final ownerName = _presentOrNull(row['owner_name']);
   final firstName = ownerName?.split(' ').first;
-  final greeting = firstName == null ? 'Hi Sir/Ma\'am,' : 'Hi $firstName ji,';
+  final greeting = firstName == null ? 'Namaste Sir/Ma\'am,' : 'Namaste $firstName ji,';
 
   final propertyPhrase = acquisitionPropertyPhrase(
     societyName: row['society_name']?.toString(),
@@ -277,16 +282,16 @@ String acquisitionOutreachMessage(Map<String, dynamic> row) {
     propertyDescription: row['property_description']?.toString(),
   );
 
-  // "property" / "2 BHK property" / "property at X" / "2 BHK property at
-  // X" / "2 BHK property at X (₹18,000/month)" — each part only appears
-  // when this row actually has it.
+  // "property" / "2 BHK property" / "2 BHK property Shree Residency,
+  // Narhe" / "...(₹18,000/month)" — each part only appears when this row
+  // actually has it.
   final bhk = _presentOrNull(row['bhk']);
   final price = _presentOrNull(row['price_text']);
   var propertyMention = bhk == null ? 'property' : '$bhk property';
-  if (propertyPhrase != null) propertyMention = '$propertyMention at $propertyPhrase';
+  if (propertyPhrase != null) propertyMention = '$propertyMention $propertyPhrase';
   if (price != null) propertyMention = '$propertyMention ($price)';
 
-  return '$greeting Doorstep Rent Agreement (Pune) here — regarding your $propertyMention.\n\n'
-      'Need a rent agreement for this? Reply *Yes* or *No* 🙂\n\n'
+  return '$greeting Doorstep Rent Agreement (Pune) se — aapki $propertyMention ke baare mein.\n\n'
+      'Iske liye rent agreement chahiye? Reply karein *Haan* ya *Nahi* 🙂\n\n'
       '93562 21329';
 }

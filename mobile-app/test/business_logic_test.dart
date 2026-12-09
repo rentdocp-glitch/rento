@@ -335,25 +335,25 @@ void main() {
         'bhk': '2 BHK',
         'price_text': '₹18,000/month',
       });
-      expect(msg, contains('Hi Suresh ji,'));
-      expect(msg, contains('regarding your 2 BHK property at Shree Residency (Flat 204), Narhe (₹18,000/month).'));
-      expect(msg, contains('Reply *Yes* or *No*'));
-      expect(msg.length, lessThan(220)); // short on purpose — see function doc
+      expect(msg, contains('Namaste Suresh ji,'));
+      expect(msg, contains('aapki 2 BHK property Shree Residency (Flat 204), Narhe (₹18,000/month) ke baare mein.'));
+      expect(msg, contains('Reply *Haan* ya *Nahi*'));
+      expect(msg.length, lessThan(230)); // short on purpose — see function doc
     });
 
     test('drops the BHK/price/property parts the record does not have', () {
       final msg = acquisitionOutreachMessage({'owner_name': 'Suresh Patil', 'locality': 'Narhe'});
-      expect(msg, contains('regarding your property at Narhe.'));
+      expect(msg, contains('aapki property Narhe ke baare mein.'));
       expect(msg, isNot(contains('Deposit')));
       expect(msg, isNot(contains('null')));
       expect(msg, isNot(contains('N/A')));
     });
 
-    test('falls back to a plain "your property" with no property data at all', () {
+    test('falls back to a plain "aapki property" with no property data at all', () {
       final msg = acquisitionOutreachMessage({'phone': '9999999999'});
-      expect(msg, startsWith('Hi Sir/Ma\'am,'));
-      expect(msg, contains('regarding your property.'));
-      expect(msg, contains('Need a rent agreement for this? Reply *Yes* or *No*'));
+      expect(msg, startsWith('Namaste Sir/Ma\'am,'));
+      expect(msg, contains('aapki property ke baare mein.'));
+      expect(msg, contains('rent agreement chahiye? Reply *Haan* ya *Nahi*'));
     });
 
     test('never implies a tenant is finalized or an agreement is pending', () {
