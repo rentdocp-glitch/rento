@@ -272,7 +272,7 @@ String? acquisitionPropertyPhrase({
 String acquisitionOutreachMessage(Map<String, dynamic> row) {
   final ownerName = _presentOrNull(row['owner_name']);
   final firstName = ownerName?.split(' ').first;
-  final greeting = firstName == null ? 'Namaste Sir/Ma\'am,' : 'Namaste $firstName ji,';
+  final greeting = firstName == null ? 'नमस्कार सर/मॅडम,' : 'नमस्कार $firstName जी,';
 
   final propertyPhrase = acquisitionPropertyPhrase(
     societyName: row['society_name']?.toString(),
@@ -282,25 +282,26 @@ String acquisitionOutreachMessage(Map<String, dynamic> row) {
     propertyDescription: row['property_description']?.toString(),
   );
 
-  // "property" / "2 BHK property" / "2 BHK property Shree Residency,
-  // Narhe" / "...(₹18,000/month)" — each part only appears when this row
-  // actually has it.
+  // "2 BHK" / "2 BHK Shree Residency (Flat 204), Narhe" / "Narhe" — each
+  // part (owner's own data, Latin script as stored) only appears when
+  // this row actually has it; the Marathi sentence wraps around it.
   final bhk = _presentOrNull(row['bhk']);
-  final price = _presentOrNull(row['price_text']);
-  var propertyMention = bhk == null ? 'property' : '$bhk property';
-  if (propertyPhrase != null) propertyMention = '$propertyMention $propertyPhrase';
-  if (price != null) propertyMention = '$propertyMention ($price)';
+  var descriptor = bhk;
+  if (propertyPhrase != null) {
+    descriptor = descriptor == null ? propertyPhrase : '$descriptor $propertyPhrase';
+  }
+  final flatMention = descriptor == null ? 'फ्लॅट' : '$descriptor येथील फ्लॅट';
 
-  // Business-name header on its own two lines, then a direct question
-  // ("has this got rented out?") rather than a generic greeting, then the
-  // doorstep-representative value prop, then a plain "Yes" CTA — per
-  // owner's 10 Dec 2026 rework request, confirmed with samples before
-  // shipping.
-  return 'Online Rent Agreement Service\n'
-      '(Doorstep Service Pune)\n\n'
-      '$greeting aapki $propertyMention rent ke liye thi — kya ye rent out ho gayi hai?\n\n'
-      'Agar haan, to rent agreement hona zaroori hota hai, isse aap aur kiraydar dono protect rehte hain. '
-      'Hamara representative aapke convenient time par aapki location par aakar agreement bana dega.\n\n'
-      'Agreement banana hai to *Yes* likhiye, hamari team aapko call karegi.\n\n'
+  // Marathi (Devanagari) — owner's 10 Dec 2026 live test request, to try
+  // against the Hinglish version and see which gets more replies. No
+  // business-name header (owner asked for it to be removed), a direct
+  // "did this get rented out?" question, a plain "Registered Online Rent
+  // Agreement" CTA (kept in English/Latin since it's the formal service
+  // name), and a "*Yes*" reply trigger — never implies a tenant is
+  // already finalized, never auto-sends (still just opens WhatsApp
+  // pre-filled via the unchanged WhatsAppActionButton flow).
+  return '$greeting तुमचा $flatMention भाड्याने गेला का?\n\n'
+      'Registered Online Rent Agreement बनवायचे असल्यास *Yes* असे रिप्लाय करा — '
+      'आमची टीम तुमच्या लोकेशनवर येऊन बनवून देईल.\n\n'
       '93562 21329';
 }
