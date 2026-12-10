@@ -301,6 +301,54 @@ class FilterChipsRow extends StatelessWidget {
   }
 }
 
+/// A compact, left-aligned alternative to FilterChipsRow for screens with
+/// many status options (e.g. Leads' 9 statuses) where the horizontal chip
+/// row scrolls off-screen on a phone — owner reported only seeing about
+/// half the chips before having to scroll. Tapping opens the full option
+/// list in a bottom sheet instead, same pattern as the status-change sheet.
+class StatusFilterDropdown extends StatelessWidget {
+  final List<String> options;
+  final String selected;
+  final ValueChanged<String> onSelected;
+  const StatusFilterDropdown({super.key, required this.options, required this.selected, required this.onSelected});
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          onPressed: () async {
+            final chosen = await showModalBottomSheet<String>(
+              context: context,
+              builder: (ctx) => SafeArea(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: options
+                      .map((o) => ListTile(
+                            title: Text(o),
+                            trailing: o == selected ? const Icon(Icons.check, color: brandBlue) : null,
+                            onTap: () => Navigator.pop(ctx, o),
+                          ))
+                      .toList(),
+                ),
+              ),
+            );
+            if (chosen != null) onSelected(chosen);
+          },
+          icon: const Icon(Icons.filter_list, size: 16),
+          label: Text(selected.isEmpty ? 'All' : selected, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: textDark,
+            side: const BorderSide(color: cardBorder),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// One circular icon button used in the Dashboard's "Quick actions" row.
 class QuickActionButton extends StatelessWidget {
   final IconData icon;
@@ -2149,8 +2197,26 @@ class _LeadsScreenState extends State<LeadsScreen> {
       ),
     );
     if (chosen != null && chosen != lead['status']) {
+      final payload = <String, dynamic>{'status': chosen};
+      // "Follow-up" without a date is useless — the owner can't tell WHICH
+      // lead to call and WHEN. Ask for the date right here, same screen,
+      // and only save once a date is picked (cancelling the date picker
+      // cancels the whole status change, rather than silently saving
+      // "Follow-up" with no date).
+      if (chosen == 'Follow-up') {
+        final existingDate = lead['followup_date'] != null ? DateTime.tryParse(lead['followup_date'].toString()) : null;
+        final picked = await showDatePicker(
+          context: context,
+          initialDate: existingDate ?? DateTime.now(),
+          firstDate: DateTime(2020),
+          lastDate: DateTime(2100),
+          helpText: 'Follow-up kab lena hai?',
+        );
+        if (picked == null) return;
+        payload['followup_date'] = picked.toIso8601String().substring(0, 10);
+      }
       try {
-        await crm.from('leads').update({'status': chosen}).eq('id', lead['id']);
+        await crm.from('leads').update(payload).eq('id', lead['id']);
         _load();
       } catch (e) {
         if (mounted) _showError(context, e);
@@ -2188,7 +2254,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
                       ),
                     ),
                   const SizedBox(height: 8),
-                  FilterChipsRow(
+                  StatusFilterDropdown(
                     options: const ['All', ...leadStatuses],
                     selected: _followupTodayOnly ? '' : _statusFilter,
                     onSelected: (v) => setState(() {
@@ -2207,10 +2273,17 @@ class _LeadsScreenState extends State<LeadsScreen> {
                               final l = visible[i];
                               final typeLabel = (l['lead_type']?.toString() ?? '').isEmpty ? '' : l['lead_type'].toString()[0].toUpperCase() + l['lead_type'].toString().substring(1);
                               final linkedCustomer = l['customer'] as Map<String, dynamic>?;
+                              // Show WHEN this lead needs a follow-up right in the list row —
+                              // so the owner can see "konse lead ka kab follow-up lena hai"
+                              // without opening each one.
+                              final followupDate = l['followup_date'] != null ? DateTime.tryParse(l['followup_date'].toString()) : null;
+                              final followupLine = (l['status'] == 'Follow-up' && followupDate != null) ? 'Follow-up: ${dfmt.format(followupDate)}' : null;
+                              final remarksLine = l['remarks']?.toString();
+                              final subtitleLine = [followupLine, remarksLine].where((s) => s != null && s.isNotEmpty).join(' · ');
                               return ListRowCard(
                                 leading: InitialAvatar(text: l['source']?.toString() ?? typeLabel, color: brandBlue),
                                 title: '$typeLabel · ${l['source'] ?? 'No source'}',
-                                subtitle: l['remarks']?.toString(),
+                                subtitle: subtitleLine.isEmpty ? null : subtitleLine,
                                 onTap: () => _leadSheet(existing: l),
                                 trailingTop: GestureDetector(onTap: () => _changeStatus(l), child: StatusPill(l['status']?.toString() ?? '')),
                                 trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
