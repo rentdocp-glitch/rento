@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WhatsApp AI Assistant — Demo (Doorstep Rent Agreement Service)</title>
+<style>
+  :root {
+    --wa-green: #075E54;
+    --wa-light-green: #128C7E;
+    --wa-bubble-in: #FFFFFF;
+    --wa-bubble-out: #DCF8C6;
+    --wa-bg: #ECE5DD;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    background: #0b141a;
+    display: flex;
+    justify-content: center;
+    padding: 20px 10px;
+  }
+  .phone {
+    width: 390px;
+    max-width: 100%;
+    height: 760px;
+    background: var(--wa-bg);
+    border-radius: 24px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+  }
+  .header {
+    background: var(--wa-green);
+    color: white;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .avatar {
+    width: 38px; height: 38px; border-radius: 50%;
+    background: #25D366;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: bold; color: white; font-size: 16px;
+  }
+  .header-text .name { font-weight: 600; font-size: 16px; }
+  .header-text .status { font-size: 12px; opacity: 0.85; }
+  .messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bubble {
+    max-width: 80%;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14.5px;
+    line-height: 1.4;
+    box-shadow: 0 1px 1px rgba(0,0,0,0.1);
+    white-space: pre-wrap;
+  }
+  .in { background: var(--wa-bubble-in); align-self: flex-start; border-top-left-radius: 0; }
+  .out { background: var(--wa-bubble-out); align-self: flex-end; border-top-right-radius: 0; }
+  .meta-note {
+    align-self: center;
+    background: #fff3cd;
+    color: #665200;
+    font-size: 11.5px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    max-width: 90%;
+    text-align: center;
+    margin: 4px 0;
+  }
+  .input-bar {
+    display: flex;
+    gap: 8px;
+    padding: 10px;
+    background: #f0f0f0;
+  }
+  .input-bar input {
+    flex: 1;
+    border: none;
+    border-radius: 20px;
+    padding: 10px 14px;
+    font-size: 14px;
+    outline: none;
+  }
+  .input-bar button {
+    background: var(--wa-green);
+    color: white;
+    border: none;
+    border-radius: 50%;
+    width: 42px; height: 42px;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .quick-replies {
+    display: flex;
+    gap: 6px;
+    padding: 0 10px 8px;
+    flex-wrap: wrap;
+  }
+  .quick-replies button {
+    background: white;
+    border: 1px solid #ccc;
+    border-radius: 16px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    cursor: pointer;
+    color: #075E54;
+  }
+  .reset {
+    text-align: center;
+    padding: 6px;
+    font-size: 11px;
+    color: #888;
+    cursor: pointer;
+    background: #f0f0f0;
+  }
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="header">
+    <div class="avatar">DR</div>
+    <div class="header-text">
+      <div class="name">Doorstep Rent Agreement</div>
+      <div class="status" id="status">AI assistant • online</div>
+    </div>
+  </div>
+  <div class="messages" id="messages"></div>
+  <div class="quick-replies" id="quickReplies"></div>
+  <div class="input-bar">
+    <input id="textInput" type="text" placeholder="Type a message" onkeydown="if(event.key==='Enter')sendMessage()">
+    <button onclick="sendMessage()">➤</button>
+  </div>
+  <div class="reset" onclick="resetDemo()">🔄 Restart demo conversation</div>
+</div>
+
+<script>
+// ---- Conversation logic, ported from ai-calling-agent/whatsapp/conversation_flow.js ----
+// (Same rules as the Node.js version used in the real simulation — this is a
+// browser-only copy so the demo runs with zero backend, zero WhatsApp API,
+// zero cost. Nothing here talks to any server.)
+
+const STATE = {
+  GREETING: 'GREETING', ASK_NAME: 'ASK_NAME', ASK_RENT: 'ASK_RENT',
+  ASK_DEPOSIT: 'ASK_DEPOSIT', ASK_TENURE: 'ASK_TENURE', ASK_TIMELINE: 'ASK_TIMELINE',
+  DONE: 'DONE', NOT_INTERESTED: 'NOT_INTERESTED',
+};
+
+const TEXT = {
+  GREETING: 'Namaste! Main Doorstep Rent Agreement Service ka AI assistant hoon — Pune mein Rent Agreement banwane mein madad karta hoon (Narhe, Dhayari, Katraj, Sinhagad Road, Baner, Wakad, Hinjewadi, aur aas-paas). Kya aapko Rent Agreement ke liye enquiry karni hai?',
+  ASK_NAME: 'Bahut badhiya! Aapka naam bata dijiye please.',
+  ASK_RENT: 'Property ka monthly rent kitna hai (₹ mein)?',
+  ASK_DEPOSIT: 'Security deposit kitna hai (₹ mein)?',
+  ASK_TENURE: 'Agreement ki tenure kitne mahine ki honi hai? (jaise 11 ya 12 mahine)',
+  ASK_TIMELINE: 'Aapko Agreement kab tak complete chahiye? (jaise "5 din mein", "agle hafte", ya exact date)',
+  FEE_DEFLECT: 'Exact charges aapki property ke rent, deposit aur tenure ke hisaab se calculate hote hain — humari team aapko poora, transparent breakdown turant bata degi, koi hidden cost nahi hota. Kya main aapki details note kar loon?',
+  NOT_INTERESTED: 'Koi baat nahi! Jab bhi zarurat ho, is number par message kar dijiyega. Dhanyavaad!',
+};
+
+function computeFeeBreakdown({ monthlyRent, deposit, tenureMonths, serviceFee }) {
+  const totalRent = monthlyRent * tenureMonths;
+  const notionalInterest = deposit * 0.10 * (tenureMonths / 12);
+  const stampDuty = Math.round(0.0025 * (totalRent + notionalInterest));
+  const registrationFee = 1000;
+  const documentHandlingCharges = 300;
+  const governmentTotal = stampDuty + registrationFee + documentHandlingCharges;
+  const grandTotal = governmentTotal + Math.round(serviceFee);
+  return { stampDuty, registrationFee, documentHandlingCharges, governmentTotal, serviceFee, grandTotal };
+}
+
+function detectYes(t) { return /\b(haan|han|yes|ha|ho|y)\b/i.test(t.trim()); }
+function detectNo(t) { return /\b(nahi|nhi|no|na)\b/i.test(t.trim()); }
+function detectFeeQuestion(t) { return /\b(charges?|fee|price|cost|kitna lagega|kharcha|rate)\b/i.test(t); }
+function extractNumber(t) {
+  const m = t.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*k?/i);
+  if (!m) return null;
+  let n = parseFloat(m[1]);
+  if (/k\b/i.test(t)) n *= 1000;
+  return n;
+}
+function parseTimeline(t) {
+  const lower = t.toLowerCase();
+  const within = lower.match(/(?:within|in)\s*(\d{1,3})\s*day/) || lower.match(/(\d{1,3})\s*(?:din|divas)/);
+  if (within) return `within ${within[1]} days`;
+  if (/next week|agle hafte/.test(lower)) return 'next week';
+  return t;
+}
+
+let session;
+function resetDemo() {
+  session = {
+    state: STATE.GREETING,
+    customerName: null, monthlyRent: null, deposit: null, tenureMonths: null,
+    timeline: null, customerAskedForFee: false,
+  };
+  document.getElementById('messages').innerHTML = '';
+  document.getElementById('status').innerText = 'AI assistant • online';
+  addBubble(TEXT.GREETING, 'in');
+  setQuickReplies(['Haan', 'Nahi']);
+}
+
+function addBubble(text, side) {
+  const div = document.createElement('div');
+  div.className = 'bubble ' + side;
+  div.innerText = text;
+  document.getElementById('messages').appendChild(div);
+  div.scrollIntoView({ behavior: 'smooth' });
+}
+
+function addNote(text) {
+  const div = document.createElement('div');
+  div.className = 'meta-note';
+  div.innerText = text;
+  document.getElementById('messages').appendChild(div);
+  div.scrollIntoView({ behavior: 'smooth' });
+}
+
+function setQuickReplies(options) {
+  const qr = document.getElementById('quickReplies');
+  qr.innerHTML = '';
+  options.forEach(opt => {
+    const btn = document.createElement('button');
+    btn.innerText = opt;
+    btn.onclick = () => { document.getElementById('textInput').value = opt; sendMessage(); };
+    qr.appendChild(btn);
+  });
+}
+
+function sendMessage() {
+  const input = document.getElementById('textInput');
+  const text = input.value.trim();
+  if (!text) return;
+  addBubble(text, 'out');
+  input.value = '';
+  setQuickReplies([]);
+  setTimeout(() => processReply(text), 450);
+}
+
+function processReply(text) {
+  if (detectFeeQuestion(text) && session.state !== STATE.GREETING) {
+    session.customerAskedForFee = true;
+    addBubble(TEXT.FEE_DEFLECT, 'in');
+    return;
+  }
+  switch (session.state) {
+    case STATE.GREETING:
+      if (detectNo(text)) {
+        session.state = STATE.NOT_INTERESTED;
+        addBubble(TEXT.NOT_INTERESTED, 'in');
+        showCrm('Not Interested');
+        return;
+      }
+      session.state = STATE.ASK_NAME;
+      addBubble(TEXT.ASK_NAME, 'in');
+      break;
+    case STATE.ASK_NAME:
+      session.customerName = text;
+      session.state = STATE.ASK_RENT;
+      addBubble(TEXT.ASK_RENT, 'in');
+      break;
+    case STATE.ASK_RENT:
+      session.monthlyRent = extractNumber(text);
+      session.state = STATE.ASK_DEPOSIT;
+      addBubble(TEXT.ASK_DEPOSIT, 'in');
+      break;
+    case STATE.ASK_DEPOSIT:
+      session.deposit = extractNumber(text);
+      session.state = STATE.ASK_TENURE;
+      addBubble(TEXT.ASK_TENURE, 'in');
+      setQuickReplies(['11', '12']);
+      break;
+    case STATE.ASK_TENURE:
+      session.tenureMonths = extractNumber(text);
+      session.state = STATE.ASK_TIMELINE;
+      addBubble(TEXT.ASK_TIMELINE, 'in');
+      break;
+    case STATE.ASK_TIMELINE:
+      session.timeline = parseTimeline(text);
+      session.state = STATE.DONE;
+      addBubble(`Shukriya ${session.customerName || ''}! Aapki details note ho gayi hain — humari team aapko jald hi contact karegi exact charges aur next steps ke saath.`, 'in');
+      showCrm('Interested');
+      break;
+  }
+}
+
+function showCrm(status) {
+  let feeLine = 'Fee Calculation Pending (details incomplete)';
+  if (session.monthlyRent && session.deposit && session.tenureMonths) {
+    const fee = computeFeeBreakdown({
+      monthlyRent: session.monthlyRent, deposit: session.deposit,
+      tenureMonths: session.tenureMonths, serviceFee: 1000,
+    });
+    feeLine = `Internal fee (CRM-only, never shown to customer): ₹${fee.grandTotal}`;
+  }
+  addNote(
+    `📋 CRM record created (owner-side only):\n` +
+    `Status: ${status}\n` +
+    (session.customerName ? `Name: ${session.customerName}\n` : '') +
+    (session.timeline ? `Timeline: ${session.timeline}\n` : '') +
+    feeLine
+  );
+}
+
+resetDemo();
+</script>
+</body>
+</html>
