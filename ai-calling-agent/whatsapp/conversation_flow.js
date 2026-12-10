@@ -10,18 +10,30 @@
  * (WhatsApp text instead of voice); the business logic is identical so
  * this is not a second system to maintain.
  *
- * Pure functions + an in-memory session store — no Supabase, no Meta
- * account, no WhatsApp number needed to prove the conversation works.
- * Run simulate_whatsapp_conversations.js to see it work right now.
+ * v2 (owner feedback after testing demo_chat.html): when the customer
+ * asks about fees, do NOT just deflect with "team will tell you" — that
+ * dead-ends the conversation. Instead, explain that charges depend on
+ * rent/deposit/tenure and immediately ask for whichever of those is
+ * still missing, same as a human sales call would. If all three are
+ * already known, say the team will share the breakdown and keep
+ * collecting whatever's left (name/timeline) — the amount itself is
+ * still never disclosed, only the ask changes from "note your details"
+ * to "give me the one piece I actually need".
+ * A message after "Not Interested" is treated as re-engagement, not a
+ * dead end, since the demo showed a customer asking about fees right
+ * after saying "Nahi" — that's someone still interested.
+ *
+ * Field order is RENT -> DEPOSIT -> TENURE -> NAME -> TIMELINE, because
+ * those first three are exactly what a fee question needs answered.
  */
 const { parseAgreementTimeline, classifyLead, buildCrmLeadRecord, LEAD_STATUS } = require('../conversation_logic');
 
 const STATE = {
   GREETING: 'GREETING',
-  ASK_NAME: 'ASK_NAME',
   ASK_RENT: 'ASK_RENT',
   ASK_DEPOSIT: 'ASK_DEPOSIT',
   ASK_TENURE: 'ASK_TENURE',
+  ASK_NAME: 'ASK_NAME',
   ASK_TIMELINE: 'ASK_TIMELINE',
   DONE: 'DONE',
   NOT_INTERESTED: 'NOT_INTERESTED',
@@ -30,27 +42,27 @@ const STATE = {
 const TEXT = {
   GREETING:
     'Namaste! Main Doorstep Rent Agreement Service ka AI assistant hoon — Pune mein Rent Agreement banwane mein madad karta hoon (Narhe, Dhayari, Katraj, Sinhagad Road, Baner, Wakad, Hinjewadi, aur aas-paas). Kya aapko Rent Agreement ke liye enquiry karni hai? (Haan/Nahi)',
-  ASK_NAME: 'Bahut badhiya! Aapka naam bata dijiye please.',
   ASK_RENT: 'Property ka monthly rent kitna hai (₹ mein)?',
   ASK_DEPOSIT: 'Security deposit kitna hai (₹ mein)?',
   ASK_TENURE: 'Agreement ki tenure kitne mahine ki honi hai? (jaise 11 ya 12 mahine)',
+  ASK_NAME: 'Aapka naam bata dijiye please.',
   ASK_TIMELINE:
     'Aapko Agreement kab tak complete chahiye? (jaise "5 din mein", "agle hafte", ya exact date — ye tenant ke shifting date se alag hai, sirf agreement kab chahiye wo batayein)',
-  FEE_DEFLECT:
-    'Exact charges aapki property ke rent, deposit aur tenure ke hisaab se calculate hote hain — humari team aapko poora, transparent breakdown WhatsApp/call par turant bata degi, koi hidden cost nahi hota. Kya main aapki details note kar loon taaki team aapko exact amount bata sake?',
+  FEE_DEPENDS_ON:
+    'Charges aapke property ke monthly rent, security deposit aur agreement tenure ke hisaab se alag-alag calculate hote hain, isliye pehle ye details chahiye hongi.',
+  FEE_ALL_SET:
+    'Aapki rent/deposit/tenure details note ho chuki hain — humari team aapko exact charges ka poora, transparent breakdown turant bata degi, koi hidden cost nahi hota.',
   NOT_INTERESTED: 'Koi baat nahi! Jab bhi zarurat ho, is number par message kar dijiyega. Dhanyavaad!',
+  RE_ENGAGE: 'Theek hai, chaliye phir se shuru karte hain!',
   CLOSING:
     'Shukriya {name}! Aapki details note ho gayi hain — humari team aapko jald hi contact karegi aapke exact charges aur next steps ke saath. Koi aur sawaal ho to yahin poochh sakte hain.',
 };
 
-function detectYes(text) {
-  return /\b(haan|han|yes|ha|ho|y)\b/i.test(text.trim());
-}
 function detectNo(text) {
   return /\b(nahi|nhi|no|na)\b/i.test(text.trim());
 }
 function detectFeeQuestion(text) {
-  return /\b(charges?|fee|price|cost|kitna lagega|kharcha|rate)\b/i.test(text);
+  return /\b(charges?|fee|price|cost|kitna lagega|kharcha|rate|paisa)\b/i.test(text);
 }
 function extractNumber(text) {
   const m = text.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*k?/i);
@@ -75,8 +87,23 @@ function newSession(mobile) {
       saidNotInterested: false,
       preferredLanguage: 'Hinglish',
     },
-    crmRecord: null, // filled once the conversation reaches DONE
+    crmRecord: null, // filled once the conversation reaches DONE / NOT_INTERESTED
   };
+}
+
+/**
+ * Decides what to say/ask next when the customer brings up fees — never
+ * a dead end, always moves the conversation toward whichever of
+ * rent/deposit/tenure is still missing (exactly what a human would ask).
+ */
+function handleFeeQuestion(data) {
+  if (data.monthlyRent == null) return { reply: `${TEXT.FEE_DEPENDS_ON} ${TEXT.ASK_RENT}`, nextState: STATE.ASK_RENT };
+  if (data.deposit == null) return { reply: `${TEXT.FEE_DEPENDS_ON} ${TEXT.ASK_DEPOSIT}`, nextState: STATE.ASK_DEPOSIT };
+  if (data.tenureMonths == null) return { reply: `${TEXT.FEE_DEPENDS_ON} ${TEXT.ASK_TENURE}`, nextState: STATE.ASK_TENURE };
+  // All 3 fee-inputs known — never disclose the number, just keep closing the lead.
+  if (data.customerName == null) return { reply: `${TEXT.FEE_ALL_SET} ${TEXT.ASK_NAME}`, nextState: STATE.ASK_NAME };
+  if (data.timeline == null) return { reply: `${TEXT.FEE_ALL_SET} ${TEXT.ASK_TIMELINE}`, nextState: STATE.ASK_TIMELINE };
+  return { reply: TEXT.FEE_ALL_SET, nextState: STATE.DONE };
 }
 
 /**
@@ -89,10 +116,24 @@ function handleIncomingMessage(session, incomingText) {
   const text = (incomingText || '').trim();
   const s = { ...session, data: { ...session.data } };
 
-  // Fee question can come at any state — deflect, never disclose, log it.
-  if (detectFeeQuestion(text) && s.state !== STATE.GREETING) {
+  // A message after "Not Interested" is re-engagement, not a dead end —
+  // reset and treat this message as if it just arrived at GREETING.
+  const isReEngaging = s.state === STATE.NOT_INTERESTED && !detectNo(text);
+  if (isReEngaging) {
+    s.state = STATE.GREETING;
+    s.data.saidNotInterested = false;
+  }
+
+  // Fee question can come at any live state — redirect toward whichever
+  // rent/deposit/tenure field is still missing instead of dead-ending.
+  if (detectFeeQuestion(text) && s.state !== STATE.NOT_INTERESTED) {
     s.data.customerAskedForFee = true;
-    return { reply: TEXT.FEE_DEFLECT, session: s, crmRecordReady: false };
+    const { reply, nextState } = handleFeeQuestion(s.data);
+    s.state = nextState;
+    if (nextState === STATE.DONE) {
+      return finalize(s, reply);
+    }
+    return { reply: (isReEngaging ? `${TEXT.RE_ENGAGE} ` : '') + reply, session: s, crmRecordReady: false };
   }
 
   switch (s.state) {
@@ -102,30 +143,26 @@ function handleIncomingMessage(session, incomingText) {
         s.data.saidNotInterested = true;
         return finalize(s, TEXT.NOT_INTERESTED);
       }
-      // Treat anything that isn't a clear "no" as interest (greeting is opt-in by nature).
+      s.state = STATE.ASK_RENT;
+      return { reply: TEXT.ASK_RENT, session: s, crmRecordReady: false };
+    }
+    case STATE.ASK_RENT: {
+      s.data.monthlyRent = extractNumber(text);
+      s.state = STATE.ASK_DEPOSIT;
+      return { reply: TEXT.ASK_DEPOSIT, session: s, crmRecordReady: false };
+    }
+    case STATE.ASK_DEPOSIT: {
+      s.data.deposit = extractNumber(text);
+      s.state = STATE.ASK_TENURE;
+      return { reply: TEXT.ASK_TENURE, session: s, crmRecordReady: false };
+    }
+    case STATE.ASK_TENURE: {
+      s.data.tenureMonths = extractNumber(text);
       s.state = STATE.ASK_NAME;
       return { reply: TEXT.ASK_NAME, session: s, crmRecordReady: false };
     }
     case STATE.ASK_NAME: {
       s.data.customerName = text || null;
-      s.state = STATE.ASK_RENT;
-      return { reply: TEXT.ASK_RENT, session: s, crmRecordReady: false };
-    }
-    case STATE.ASK_RENT: {
-      const rent = extractNumber(text);
-      s.data.monthlyRent = rent;
-      s.state = STATE.ASK_DEPOSIT;
-      return { reply: TEXT.ASK_DEPOSIT, session: s, crmRecordReady: false };
-    }
-    case STATE.ASK_DEPOSIT: {
-      const deposit = extractNumber(text);
-      s.data.deposit = deposit;
-      s.state = STATE.ASK_TENURE;
-      return { reply: TEXT.ASK_TENURE, session: s, crmRecordReady: false };
-    }
-    case STATE.ASK_TENURE: {
-      const tenure = extractNumber(text);
-      s.data.tenureMonths = tenure;
       s.state = STATE.ASK_TIMELINE;
       return { reply: TEXT.ASK_TIMELINE, session: s, crmRecordReady: false };
     }
