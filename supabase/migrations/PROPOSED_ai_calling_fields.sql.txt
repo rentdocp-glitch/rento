@@ -1,0 +1,25 @@
+-- PROPOSED, NOT APPLIED — awaiting owner approval (schema change rule).
+-- Rename to a real timestamped .sql migration and run only after the owner says go.
+-- Purely additive: new nullable columns on the existing acquisition_contacts table.
+-- No existing column, row, or production data is touched.
+
+alter table public.acquisition_contacts
+  add column if not exists call_status text,              -- NEW / NOT_RENTED / TENANT_PENDING /
+                                                            -- AGREEMENT_REQUIRED / AGREEMENT_ALREADY_DONE /
+                                                            -- INTERESTED / FOLLOW_UP / NOT_INTERESTED /
+                                                            -- WRONG_NUMBER / NO_ANSWER / DO_NOT_CONTACT
+  add column if not exists call_language text,             -- 'mr' / 'hi' / 'en' — whichever the AI detected
+  add column if not exists last_call_at timestamptz,
+  add column if not exists last_call_duration_seconds int,
+  add column if not exists call_transcript_ref text,       -- pointer to the stored transcript/recording,
+                                                            -- never the raw audio/text inline in this table
+  add column if not exists call_consent_source text,       -- e.g. 'portal_listing_outreach_2026', timestamped
+                                                            -- proof of why this number may be called
+  add column if not exists next_followup_date date,
+  add column if not exists do_not_contact boolean not null default false;
+
+-- A DO_NOT_CONTACT / opt-out suppression check — every outbound dialer run
+-- must filter on this before placing a call.
+create index if not exists acquisition_contacts_do_not_contact_idx
+  on public.acquisition_contacts (do_not_contact)
+  where do_not_contact = true;
