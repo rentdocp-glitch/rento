@@ -47,7 +47,7 @@ const TEXT = {
   ASK_TENURE: 'Agreement ki tenure kitne mahine ki honi hai? (jaise 11 ya 12 mahine)',
   ASK_NAME: 'Aapka naam bata dijiye please.',
   ASK_TIMELINE:
-    'Aap Agreement kab se banwana shuru karna chahte hain? (jaise "aaj", "kal", "5 din baad", ya exact date — ye tenant ke shifting date se alag hai, sirf agreement banwana kab start karna hai wo batayein). Ek baar start hone ke baad Agreement 2-3 dinon mein ready ho jata hai.',
+    'Aap Agreement kab se banwana shuru karna chahte hain? (jaise "aaj", "kal", "5 din baad", ya exact date — ye tenant ke shifting date se alag hai, sirf agreement banwana kab start karna hai wo batayein). Banwane ke baad Agreement government portal par approval ke liye submit kiya jata hai — usme lagne wala time us samay portal ki processing speed par depend karta hai, isliye exact ready-date hum submit karne ke baad hi bata payenge.',
   FEE_DEPENDS_ON:
     'Charges aapke property ke monthly rent, security deposit aur agreement tenure ke hisaab se alag-alag calculate hote hain, isliye pehle ye details chahiye hongi.',
   FEE_ALL_SET:

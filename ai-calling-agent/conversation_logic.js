@@ -121,11 +121,14 @@ function buildCrmLeadRecord({
 
   return {
     // This is WHEN THE CUSTOMER WANTS TO START the agreement process, not a
-    // completion deadline — once started, the agreement is ready in ~2-3
-    // days, so the owner only needs to act by the start date, not chase a
-    // completion date. Also distinct from the tenant's shifting date.
+    // completion deadline. Readiness after that is NOT a fixed number of
+    // days — once submitted, it goes to the government portal for
+    // approval, and how long that takes depends on the portal's own
+    // processing load/speed at that time, which varies. Never state a
+    // fixed turnaround (e.g. "2-3 days") to the customer or in the CRM as
+    // a promise. Also distinct from the tenant's shifting date.
     topPriorityNote: leadStatus === LEAD_STATUS.INTERESTED || leadStatus === LEAD_STATUS.FOLLOW_UP_REQUIRED
-      ? `WANTS TO START AGREEMENT: ${timelineLabel.toUpperCase()} (READY ~2-3 DAYS AFTER START)`
+      ? `WANTS TO START AGREEMENT: ${timelineLabel.toUpperCase()} (READY TIME DEPENDS ON GOVT PORTAL APPROVAL SPEED AT SUBMISSION TIME — NOT FIXED)`
       : `${leadStatus.toUpperCase()}`,
     customerName: customerName ?? null,
     mobile: mobile ?? null,
