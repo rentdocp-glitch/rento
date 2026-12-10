@@ -54,6 +54,7 @@ const TEXT = {
     'Aapki rent/deposit/tenure details note ho chuki hain — humari team aapko exact charges ka poora, transparent breakdown turant bata degi, koi hidden cost nahi hota.',
   NOT_INTERESTED: 'Koi baat nahi! Jab bhi zarurat ho, is number par message kar dijiyega. Dhanyavaad!',
   RE_ENGAGE: 'Theek hai, chaliye phir se shuru karte hain!',
+  NUMBER_NOT_UNDERSTOOD: 'Mujhe sirf amount number mein chahiye (jaise "12000" ya "12k").',
   CLOSING:
     'Shukriya {name}! Aapki details note ho gayi hain. Agreement banne ke baad ise government portal par approval ke liye submit kiya jata hai — us samay portal ki processing speed ke hisaab se ready hone mein time lagta hai, isliye exact ready-date submit karne ke baad hi confirm hoga. Humari team aapko jald hi contact karegi exact charges aur next steps ke saath. Koi aur sawaal ho to yahin poochh sakte hain.',
 };
@@ -62,7 +63,12 @@ function detectNo(text) {
   return /\b(nahi|nhi|no|na)\b/i.test(text.trim());
 }
 function detectFeeQuestion(text) {
-  return /\b(charges?|fee|price|cost|kitna lagega|kharcha|rate|paisa)\b/i.test(text);
+  // Broad on purpose: real customers write "fees", "Kitani hai", "Fees
+  // kitani hai", "kitna hoga" etc, not the textbook phrasing — a narrow
+  // regex was silently missing these and letting them fall through as if
+  // they were valid numeric answers (see extractNumber callers below).
+  return /\b(charges?|fees?|price|cost|kharcha|rate|paisa|amount|total)\b/i.test(text) ||
+    /\bkit\w*n\w*\b/i.test(text); // catches kitna/kitni/kitne/kitana/kitani, any spelling
 }
 function extractNumber(text) {
   const m = text.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*k?/i);
@@ -147,17 +153,29 @@ function handleIncomingMessage(session, incomingText) {
       return { reply: TEXT.ASK_RENT, session: s, crmRecordReady: false };
     }
     case STATE.ASK_RENT: {
-      s.data.monthlyRent = extractNumber(text);
+      const rent = extractNumber(text);
+      if (rent == null) {
+        return { reply: `${TEXT.NUMBER_NOT_UNDERSTOOD} ${TEXT.ASK_RENT}`, session: s, crmRecordReady: false };
+      }
+      s.data.monthlyRent = rent;
       s.state = STATE.ASK_DEPOSIT;
       return { reply: TEXT.ASK_DEPOSIT, session: s, crmRecordReady: false };
     }
     case STATE.ASK_DEPOSIT: {
-      s.data.deposit = extractNumber(text);
+      const deposit = extractNumber(text);
+      if (deposit == null) {
+        return { reply: `${TEXT.NUMBER_NOT_UNDERSTOOD} ${TEXT.ASK_DEPOSIT}`, session: s, crmRecordReady: false };
+      }
+      s.data.deposit = deposit;
       s.state = STATE.ASK_TENURE;
       return { reply: TEXT.ASK_TENURE, session: s, crmRecordReady: false };
     }
     case STATE.ASK_TENURE: {
-      s.data.tenureMonths = extractNumber(text);
+      const tenure = extractNumber(text);
+      if (tenure == null) {
+        return { reply: `${TEXT.NUMBER_NOT_UNDERSTOOD} ${TEXT.ASK_TENURE}`, session: s, crmRecordReady: false };
+      }
+      s.data.tenureMonths = tenure;
       s.state = STATE.ASK_NAME;
       return { reply: TEXT.ASK_NAME, session: s, crmRecordReady: false };
     }

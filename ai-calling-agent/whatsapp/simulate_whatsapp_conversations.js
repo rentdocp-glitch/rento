@@ -60,4 +60,20 @@ runConversation('9876500003', [
 // Scenario 4: genuinely not interested and stays silent/quits (no further message)
 runConversation('9876500004', ['Nahi']);
 
+// Scenario 5: owner-reported real case — customer types "CHARGES", then
+// unrecognized fee-phrasings ("Fees", "Kitani hai", "Fees kitani hai")
+// instead of numbers. Must redirect to the right missing field every
+// time, never silently accept gibberish as a valid rent/deposit/tenure
+// number and move on.
+runConversation('9876500005', [
+  'Haan',
+  'CHARGES',
+  'Fees',
+  'Kitani hai',
+  'Fees kitani hai',
+  '12000',
+  '24000',
+  '11',
+]);
+
 console.log('\nALL WHATSAPP SIMULATION SCENARIOS RAN WITHOUT ERROR');

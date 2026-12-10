@@ -168,6 +168,7 @@ const TEXT = {
   FEE_ALL_SET: 'Aapki rent/deposit/tenure details note ho chuki hain — humari team aapko exact charges ka poora, transparent breakdown turant bata degi, koi hidden cost nahi hota.',
   NOT_INTERESTED: 'Koi baat nahi! Jab bhi zarurat ho, is number par message kar dijiyega. Dhanyavaad!',
   RE_ENGAGE: 'Theek hai, chaliye phir se shuru karte hain! ',
+  NUMBER_NOT_UNDERSTOOD: 'Mujhe sirf amount number mein chahiye (jaise "12000" ya "12k").',
 };
 
 function computeFeeBreakdown({ monthlyRent, deposit, tenureMonths, serviceFee }) {
@@ -182,7 +183,9 @@ function computeFeeBreakdown({ monthlyRent, deposit, tenureMonths, serviceFee })
 }
 
 function detectNo(t) { return /\b(nahi|nhi|no|na)\b/i.test(t.trim()); }
-function detectFeeQuestion(t) { return /\b(charges?|fee|price|cost|kitna lagega|kharcha|rate|paisa)\b/i.test(t); }
+function detectFeeQuestion(t) {
+  return /\b(charges?|fees?|price|cost|kharcha|rate|paisa|amount|total)\b/i.test(t) || /\bkit\w*n\w*\b/i.test(t);
+}
 function extractNumber(t) {
   const m = t.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*k?/i);
   if (!m) return null;
@@ -290,22 +293,31 @@ function processReply(text) {
       session.state = STATE.ASK_RENT;
       addBubble(TEXT.ASK_RENT, 'in');
       break;
-    case STATE.ASK_RENT:
-      session.monthlyRent = extractNumber(text);
+    case STATE.ASK_RENT: {
+      const rent = extractNumber(text);
+      if (rent == null) { addBubble(TEXT.NUMBER_NOT_UNDERSTOOD + ' ' + TEXT.ASK_RENT, 'in'); break; }
+      session.monthlyRent = rent;
       session.state = STATE.ASK_DEPOSIT;
       addBubble(TEXT.ASK_DEPOSIT, 'in');
       break;
-    case STATE.ASK_DEPOSIT:
-      session.deposit = extractNumber(text);
+    }
+    case STATE.ASK_DEPOSIT: {
+      const deposit = extractNumber(text);
+      if (deposit == null) { addBubble(TEXT.NUMBER_NOT_UNDERSTOOD + ' ' + TEXT.ASK_DEPOSIT, 'in'); break; }
+      session.deposit = deposit;
       session.state = STATE.ASK_TENURE;
       addBubble(TEXT.ASK_TENURE, 'in');
       setQuickReplies(['11', '12']);
       break;
-    case STATE.ASK_TENURE:
-      session.tenureMonths = extractNumber(text);
+    }
+    case STATE.ASK_TENURE: {
+      const tenure = extractNumber(text);
+      if (tenure == null) { addBubble(TEXT.NUMBER_NOT_UNDERSTOOD + ' ' + TEXT.ASK_TENURE, 'in'); break; }
+      session.tenureMonths = tenure;
       session.state = STATE.ASK_NAME;
       addBubble(TEXT.ASK_NAME, 'in');
       break;
+    }
     case STATE.ASK_NAME:
       session.customerName = text;
       session.state = STATE.ASK_TIMELINE;
