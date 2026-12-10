@@ -47,7 +47,7 @@ const TEXT = {
   ASK_TENURE: 'Agreement ki tenure kitne mahine ki honi hai? (jaise 11 ya 12 mahine)',
   ASK_NAME: 'Aapka naam bata dijiye please.',
   ASK_TIMELINE:
-    'Aap Agreement kab se banwana shuru karna chahte hain? (jaise "aaj", "kal", "5 din baad", ya exact date — ye tenant ke shifting date se alag hai, sirf agreement banwana kab start karna hai wo batayein). Banwane ke baad Agreement government portal par approval ke liye submit kiya jata hai — usme lagne wala time us samay portal ki processing speed par depend karta hai, isliye exact ready-date hum submit karne ke baad hi bata payenge.',
+    'Aap Agreement kab banwana chahte hain? (jaise "aaj", "kal", koi exact date, ya "1-2 din mein") — ye tenant ke shifting date se alag hai, sirf agreement banwane ka time batayein.',
   FEE_DEPENDS_ON:
     'Charges aapke property ke monthly rent, security deposit aur agreement tenure ke hisaab se alag-alag calculate hote hain, isliye pehle ye details chahiye hongi.',
   FEE_ALL_SET:
@@ -55,7 +55,7 @@ const TEXT = {
   NOT_INTERESTED: 'Koi baat nahi! Jab bhi zarurat ho, is number par message kar dijiyega. Dhanyavaad!',
   RE_ENGAGE: 'Theek hai, chaliye phir se shuru karte hain!',
   CLOSING:
-    'Shukriya {name}! Aapki details note ho gayi hain — humari team aapko jald hi contact karegi aapke exact charges aur next steps ke saath. Koi aur sawaal ho to yahin poochh sakte hain.',
+    'Shukriya {name}! Aapki details note ho gayi hain. Agreement banne ke baad ise government portal par approval ke liye submit kiya jata hai — us samay portal ki processing speed ke hisaab se ready hone mein time lagta hai, isliye exact ready-date submit karne ke baad hi confirm hoga. Humari team aapko jald hi contact karegi exact charges aur next steps ke saath. Koi aur sawaal ho to yahin poochh sakte hain.',
 };
 
 function detectNo(text) {

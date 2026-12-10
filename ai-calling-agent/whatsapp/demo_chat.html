@@ -163,7 +163,7 @@ const TEXT = {
   ASK_DEPOSIT: 'Security deposit kitna hai (₹ mein)?',
   ASK_TENURE: 'Agreement ki tenure kitne mahine ki honi hai? (jaise 11 ya 12 mahine)',
   ASK_NAME: 'Aapka naam bata dijiye please.',
-  ASK_TIMELINE: 'Aap Agreement kab se banwana shuru karna chahte hain? (jaise "aaj", "kal", "5 din baad", ya exact date). Banwane ke baad Agreement government portal par approval ke liye submit kiya jata hai — usme lagne wala time us samay portal ki processing speed par depend karta hai, isliye exact ready-date submit karne ke baad hi bata payenge.',
+  ASK_TIMELINE: 'Aap Agreement kab banwana chahte hain? (jaise "aaj", "kal", koi exact date, ya "1-2 din mein") — ye tenant ke shifting date se alag hai.',
   FEE_DEPENDS_ON: 'Charges aapke property ke monthly rent, security deposit aur agreement tenure ke hisaab se alag-alag calculate hote hain, isliye pehle ye details chahiye hongi.',
   FEE_ALL_SET: 'Aapki rent/deposit/tenure details note ho chuki hain — humari team aapko exact charges ka poora, transparent breakdown turant bata degi, koi hidden cost nahi hota.',
   NOT_INTERESTED: 'Koi baat nahi! Jab bhi zarurat ho, is number par message kar dijiyega. Dhanyavaad!',
@@ -314,7 +314,7 @@ function processReply(text) {
     case STATE.ASK_TIMELINE:
       session.timeline = parseTimeline(text);
       session.state = STATE.DONE;
-      addBubble(`Shukriya ${session.customerName || ''}! Aapki details note ho gayi hain — humari team aapko jald hi contact karegi exact charges aur next steps ke saath.`, 'in');
+      addBubble(`Shukriya ${session.customerName || ''}! Aapki details note ho gayi hain. Agreement banne ke baad ise government portal par approval ke liye submit kiya jata hai — us samay portal ki processing speed ke hisaab se ready hone mein time lagta hai, isliye exact ready-date submit karne ke baad hi confirm hoga. Humari team aapko jald hi contact karegi exact charges aur next steps ke saath.`, 'in');
       showCrm('Interested');
       break;
     default:
