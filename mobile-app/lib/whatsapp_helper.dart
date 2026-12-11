@@ -69,6 +69,40 @@ Future<void> setBusinessWhatsAppNumber(SupabaseQuerySchema crm, String number) a
   }, onConflict: 'setting_key');
 }
 
+/// Key under which the owner's chosen acquisition first-touch outreach
+/// language (Marathi/Hindi/English — see [OutreachLanguage] in
+/// business_logic.dart) is stored, same `rent_crm.settings` table as
+/// [kBusinessWhatsAppSettingKey]. Shared across whoever uses the app
+/// (not per-device) so the whole team sends whichever version the owner
+/// picked, and it survives app reinstalls/updates.
+const String kOutreachLanguageSettingKey = 'acquisition_outreach_language';
+
+/// Reads the saved outreach language code ('mr' / 'hi' / 'en'), falling
+/// back to Marathi (the existing default/live-test language) if no row
+/// exists yet or the read fails.
+Future<String> getOutreachLanguageCode(SupabaseQuerySchema crm) async {
+  try {
+    final row = await crm.from('settings').select('setting_value').eq('setting_key', kOutreachLanguageSettingKey).maybeSingle();
+    final value = row?['setting_value'];
+    if (value is Map && value['code'] is String && (value['code'] as String).isNotEmpty) {
+      return value['code'] as String;
+    }
+  } catch (_) {
+    // Table not reachable — fall back rather than crashing the screen.
+  }
+  return 'mr';
+}
+
+/// Saves the owner's chosen outreach language code, upserting so the
+/// first save creates the row and later saves just update it.
+Future<void> setOutreachLanguageCode(SupabaseQuerySchema crm, String code) async {
+  await crm.from('settings').upsert({
+    'setting_key': kOutreachLanguageSettingKey,
+    'setting_value': {'code': code},
+    'updated_at': DateTime.now().toIso8601String(),
+  }, onConflict: 'setting_key');
+}
+
 /// Android package name for the WhatsApp Business app.
 const String whatsappBusinessPackage = 'com.whatsapp.w4b';
 

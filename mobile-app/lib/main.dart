@@ -1216,6 +1216,13 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   bool _submitting = false;
   static const _pageLimit = 150;
 
+  /// Which of the 3 first-touch templates (Marathi/Hindi/English) the
+  /// owner currently has selected (11 Dec 2026 request) — shown as a
+  /// toggle at the top of this screen, persisted in `rent_crm.settings`
+  /// so it's the same for whoever opens the app next, and used by every
+  /// WhatsApp button on this screen and its daily-queue flow.
+  OutreachLanguage _outreachLang = OutreachLanguage.marathi;
+
   @override
   void initState() {
     super.initState();
@@ -1223,6 +1230,53 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
     _messagedFilter = widget.initialMessagedFilter;
     _load();
     _loadLocalities();
+    _loadOutreachLanguage();
+  }
+
+  Future<void> _loadOutreachLanguage() async {
+    final code = await getOutreachLanguageCode(crm);
+    if (mounted) setState(() => _outreachLang = OutreachLanguage.fromCode(code));
+  }
+
+  Future<void> _setOutreachLang(OutreachLanguage lang) async {
+    setState(() => _outreachLang = lang); // reflect the tap immediately
+    try {
+      await setOutreachLanguageCode(crm, lang.code);
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  /// The 3-way Marathi/Hindi/English toggle shown at the top of this
+  /// screen and the daily-queue sheet — same widget, same state, so
+  /// switching it anywhere switches every WhatsApp button on this screen.
+  Widget _outreachLangToggle({double horizontalPadding = 16}) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 8),
+      child: Row(
+        children: [
+          const Text('Message:', style: TextStyle(fontSize: 12.5, color: textMuted, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Row(
+              children: OutreachLanguage.values.map((l) {
+                final selected = l == _outreachLang;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(l.label, style: const TextStyle(fontSize: 12)),
+                    selected: selected,
+                    onSelected: (_) => _setOutreachLang(l),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadLocalities() async {
@@ -1464,7 +1518,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                   const SizedBox(width: 10),
                   WhatsAppActionButton(
                     phone: row['phone']?.toString(),
-                    message: acquisitionOutreachMessage(row),
+                    message: acquisitionOutreachMessage(row, _outreachLang),
                   ),
                 ],
               ),
@@ -1568,6 +1622,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
               child: Column(
                 children: [
                   AppSearchField(hint: 'Search name, phone, locality or property', controller: _searchCtrl, onChanged: _onSearchChanged),
+                  _outreachLangToggle(),
                   if (_loading) const LinearProgressIndicator(minHeight: 2),
                   if (_messagedFilter != null)
                     Padding(
@@ -1657,7 +1712,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                 trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
                                   WhatsAppActionButton(
                                     phone: row['phone']?.toString(),
-                                    message: acquisitionOutreachMessage(row),
+                                    message: acquisitionOutreachMessage(row, _outreachLang),
                                     onOpened: () async {
                                       final nowIso = DateTime.now().toIso8601String();
                                       try {
@@ -1880,10 +1935,59 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
   int _sentToday = 0;
   bool _loading = true;
 
+  /// Same 3-way Marathi/Hindi/English choice as AcquisitionScreen (11 Dec
+  /// 2026 request), read from the same shared `rent_crm.settings` row so
+  /// switching it on either screen switches both.
+  OutreachLanguage _outreachLang = OutreachLanguage.marathi;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _loadOutreachLanguage();
+  }
+
+  Future<void> _loadOutreachLanguage() async {
+    final code = await getOutreachLanguageCode(crm);
+    if (mounted) setState(() => _outreachLang = OutreachLanguage.fromCode(code));
+  }
+
+  Future<void> _setOutreachLang(OutreachLanguage lang) async {
+    setState(() => _outreachLang = lang);
+    try {
+      await setOutreachLanguageCode(crm, lang.code);
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Widget _outreachLangToggle({double horizontalPadding = 16}) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 0, horizontalPadding, 8),
+      child: Row(
+        children: [
+          const Text('Message:', style: TextStyle(fontSize: 12.5, color: textMuted, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Row(
+              children: OutreachLanguage.values.map((l) {
+                final selected = l == _outreachLang;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(l.label, style: const TextStyle(fontSize: 12)),
+                    selected: selected,
+                    onSelected: (_) => _setOutreachLang(l),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -1960,7 +2064,8 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
                       LinearProgressIndicator(value: _queue.isEmpty ? 0 : _index / _queue.length, color: brandBlue),
                       const SizedBox(height: 6),
                       Text('${_index.clamp(0, _queue.length)} / ${_queue.length} today  ·  $_sentToday sent', style: const TextStyle(color: textMuted, fontSize: 12)),
-                      const SizedBox(height: 16),
+                      _outreachLangToggle(horizontalPadding: 0),
+                      const SizedBox(height: 12),
                       if (done)
                         Expanded(
                           child: Center(
@@ -2004,7 +2109,7 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
                                             _showError(context, 'No phone number.');
                                             return;
                                           }
-                                          final result = await openWhatsAppChat(recipientPhone: phone, message: acquisitionOutreachMessage(row));
+                                          final result = await openWhatsAppChat(recipientPhone: phone, message: acquisitionOutreachMessage(row, _outreachLang));
                                           if (result == WhatsAppOpenResult.failed || result == WhatsAppOpenResult.invalidNumber) {
                                             if (mounted) _showError(context, 'Could not open WhatsApp for this number.');
                                             return;

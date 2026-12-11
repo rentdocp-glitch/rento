@@ -241,6 +241,27 @@ String? acquisitionPropertyPhrase({
   return null;
 }
 
+/// The 3 languages the owner can pick between for the acquisition
+/// first-touch message (11 Dec 2026 request — a 3-way toggle in the app,
+/// so the owner can switch and compare which gets more replies, same
+/// spirit as the earlier Marathi-vs-Hinglish A/B test). [code] is what
+/// gets persisted in `rent_crm.settings` (see [kOutreachLanguageSettingKey]
+/// in whatsapp_helper.dart); [label] is what the toggle button shows.
+enum OutreachLanguage {
+  marathi('mr', 'Marathi'),
+  hindi('hi', 'Hindi'),
+  english('en', 'English');
+
+  const OutreachLanguage(this.code, this.label);
+  final String code;
+  final String label;
+
+  static OutreachLanguage fromCode(String? code) => OutreachLanguage.values.firstWhere(
+        (l) => l.code == code,
+        orElse: () => OutreachLanguage.marathi,
+      );
+}
+
 /// Short, yes/no first-touch WhatsApp message for a scraped owner lead (an
 /// `acquisition_contacts` row), personalized with this one property's own
 /// verified details — never another row's. Fields that aren't on the
@@ -254,10 +275,10 @@ String? acquisitionPropertyPhrase({
 /// paragraph (the business has already been 24h-blocked once for
 /// identical, rapid-fire long messages).
 ///
-/// Hinglish (Romanized Hindi), per owner's 10 Dec 2026 request — matches
-/// the Hinglish tone already used in the business's social captions
-/// (GROWTH_MASTER_TRACKER's READY-TO-PASTE CAPTIONS), rather than the
-/// earlier English-only wording.
+/// [lang] picks which of the 3 wordings to build (11 Dec 2026 request —
+/// previously this always returned the Marathi version). Defaults to
+/// Marathi so any call site that hasn't been updated yet keeps its
+/// existing behavior.
 ///
 /// The app's own "Got a WhatsApp reply?" sheet (AcquisitionScreen) already
 /// has big one-tap "Yes, Interested" / "No, Not Interested" buttons that
@@ -269,10 +290,9 @@ String? acquisitionPropertyPhrase({
 /// property_description, bhk, sqft, price_text, ...). Only read here,
 /// never written — sending/logging stays with the existing
 /// WhatsAppActionButton + openWhatsAppChat flow, unchanged.
-String acquisitionOutreachMessage(Map<String, dynamic> row) {
+String acquisitionOutreachMessage(Map<String, dynamic> row, [OutreachLanguage lang = OutreachLanguage.marathi]) {
   final ownerName = _presentOrNull(row['owner_name']);
   final firstName = ownerName?.split(' ').first;
-  final greeting = firstName == null ? 'नमस्कार सर/मॅडम,' : 'नमस्कार $firstName जी,';
 
   final propertyPhrase = acquisitionPropertyPhrase(
     societyName: row['society_name']?.toString(),
@@ -284,24 +304,40 @@ String acquisitionOutreachMessage(Map<String, dynamic> row) {
 
   // "2 BHK" / "2 BHK Shree Residency (Flat 204), Narhe" / "Narhe" — each
   // part (owner's own data, Latin script as stored) only appears when
-  // this row actually has it; the Marathi sentence wraps around it.
+  // this row actually has it; each language's sentence wraps around it.
   final bhk = _presentOrNull(row['bhk']);
   var descriptor = bhk;
   if (propertyPhrase != null) {
     descriptor = descriptor == null ? propertyPhrase : '$descriptor $propertyPhrase';
   }
-  final flatMention = descriptor == null ? 'फ्लॅट' : '$descriptor येथील फ्लॅट';
 
-  // Marathi (Devanagari) — owner's 10 Dec 2026 live test request, to try
-  // against the Hinglish version and see which gets more replies. No
-  // business-name header (owner asked for it to be removed), a direct
-  // "did this get rented out?" question, a plain "Registered Online Rent
-  // Agreement" CTA (kept in English/Latin since it's the formal service
-  // name), and a "*Yes*" reply trigger — never implies a tenant is
-  // already finalized, never auto-sends (still just opens WhatsApp
-  // pre-filled via the unchanged WhatsAppActionButton flow).
-  return '$greeting तुमचा $flatMention भाड्याने गेला का?\n\n'
-      'Registered Online Rent Agreement बनवायचे असल्यास *Yes* असे रिप्लाय करा — '
-      'आमची टीम तुमच्या लोकेशनवर येऊन बनवून देईल.\n\n'
-      '93562 21329';
+  switch (lang) {
+    case OutreachLanguage.marathi:
+      // Devanagari — owner's 10 Dec 2026 live test request. No business-
+      // name header (owner asked for it removed), a direct "did this get
+      // rented out?" question, a plain "Registered Online Rent Agreement"
+      // CTA (kept in English/Latin since it's the formal service name),
+      // and a "*Yes*" reply trigger — never implies a tenant is already
+      // finalized, never auto-sends.
+      final greeting = firstName == null ? 'नमस्कार सर/मॅडम,' : 'नमस्कार $firstName जी,';
+      final flatMention = descriptor == null ? 'फ्लॅट' : '$descriptor येथील फ्लॅट';
+      return '$greeting तुमचा $flatMention भाड्याने गेला का?\n\n'
+          'Registered Online Rent Agreement बनवायचे असल्यास *Yes* असे रिप्लाय करा — '
+          'आमची टीम तुमच्या लोकेशनवर येऊन बनवून देईल.\n\n'
+          '93562 21329';
+    case OutreachLanguage.hindi:
+      final greeting = firstName == null ? 'नमस्ते सर/मैडम,' : 'नमस्ते $firstName जी,';
+      final flatMention = descriptor == null ? 'फ्लैट' : '$descriptor वाला फ्लैट';
+      return '$greeting क्या आपका $flatMention किराए पर चला गया?\n\n'
+          'Registered Online Rent Agreement बनवाना हो तो *Yes* लिखकर रिप्लाई करें — '
+          'हमारी टीम आपकी लोकेशन पर आकर बना देगी।\n\n'
+          '93562 21329';
+    case OutreachLanguage.english:
+      final greeting = firstName == null ? 'Hello Sir/Madam,' : 'Hello $firstName,';
+      final flatMention = descriptor == null ? 'your flat' : 'your $descriptor flat';
+      return '$greeting has $flatMention been rented out?\n\n'
+          "If you'd like a Registered Online Rent Agreement, reply *Yes* — "
+          'our team will come to your location and prepare it.\n\n'
+          '93562 21329';
+  }
 }

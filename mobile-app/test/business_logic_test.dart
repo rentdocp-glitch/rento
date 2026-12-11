@@ -380,5 +380,45 @@ void main() {
       expect(msgB, isNot(contains('Green Park')));
       expect(msgB, isNot(contains('Ravi')));
     });
+
+    test('Hindi variant asks the same question in Hindi wording', () {
+      final msg = acquisitionOutreachMessage({
+        'owner_name': 'Suresh Patil',
+        'society_name': 'Shree Residency',
+        'flat_no': '204',
+        'locality': 'Narhe',
+        'bhk': '2 BHK',
+      }, OutreachLanguage.hindi);
+      expect(msg, startsWith('नमस्ते Suresh जी,'));
+      expect(msg, contains('क्या आपका 2 BHK Shree Residency (Flat 204), Narhe वाला फ्लैट किराए पर चला गया?'));
+      expect(msg, contains('Registered Online Rent Agreement बनवाना हो तो *Yes* लिखकर रिप्लाई करें'));
+      expect(msg, contains('93562 21329'));
+    });
+
+    test('English variant asks the same question in English wording', () {
+      final msg = acquisitionOutreachMessage({
+        'owner_name': 'Suresh Patil',
+        'locality': 'Narhe',
+      }, OutreachLanguage.english);
+      expect(msg, startsWith('Hello Suresh,'));
+      expect(msg, contains('has your Narhe flat been rented out?'));
+      expect(msg, contains("reply *Yes*"));
+      expect(msg, contains('93562 21329'));
+    });
+
+    test('falls back to Marathi when no language is given (unchanged call sites keep working)', () {
+      final msg = acquisitionOutreachMessage({'owner_name': 'Suresh Patil'});
+      expect(msg, startsWith('नमस्कार Suresh जी,'));
+    });
+  });
+
+  group('OutreachLanguage', () {
+    test('fromCode maps known codes and falls back to Marathi for anything else', () {
+      expect(OutreachLanguage.fromCode('hi'), OutreachLanguage.hindi);
+      expect(OutreachLanguage.fromCode('en'), OutreachLanguage.english);
+      expect(OutreachLanguage.fromCode('mr'), OutreachLanguage.marathi);
+      expect(OutreachLanguage.fromCode(null), OutreachLanguage.marathi);
+      expect(OutreachLanguage.fromCode('xx'), OutreachLanguage.marathi);
+    });
   });
 }
