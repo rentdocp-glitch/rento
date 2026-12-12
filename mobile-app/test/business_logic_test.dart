@@ -410,6 +410,28 @@ void main() {
       final msg = acquisitionOutreachMessage({'owner_name': 'Suresh Patil'});
       expect(msg, startsWith('नमस्कार Suresh जी,'));
     });
+
+    test('an owner-edited custom template is used instead of the default wording', () {
+      final msg = acquisitionOutreachMessage(
+        {'owner_name': 'Suresh Patil', 'locality': 'Narhe'},
+        OutreachLanguage.english,
+        'Hi {name}! Is {property} available for rent? Call 93562 21329.',
+      );
+      expect(msg, 'Hi Suresh! Is your Narhe flat available for rent? Call 93562 21329.');
+    });
+
+    test('an empty/blank custom template falls back to the default wording (owner left it empty)', () {
+      final msg = acquisitionOutreachMessage({'owner_name': 'Suresh Patil'}, OutreachLanguage.marathi, '   ');
+      expect(msg, startsWith('नमस्कार Suresh जी,'));
+    });
+
+    test('defaultAcquisitionTemplate contains both placeholder tokens for every language', () {
+      for (final lang in OutreachLanguage.values) {
+        final template = defaultAcquisitionTemplate(lang);
+        expect(template, contains('{name}'), reason: '${lang.label} template should keep the {name} token');
+        expect(template, contains('{property}'), reason: '${lang.label} template should keep the {property} token');
+      }
+    });
   });
 
   group('OutreachLanguage', () {

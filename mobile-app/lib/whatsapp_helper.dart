@@ -103,6 +103,46 @@ Future<void> setOutreachLanguageCode(SupabaseQuerySchema crm, String code) async
   }, onConflict: 'setting_key');
 }
 
+/// Key under which the owner's own edited versions of the acquisition
+/// first-touch templates are stored (11 Dec 2026 request — "let me
+/// change it myself" without needing an app update each time). Same
+/// `rent_crm.settings` table, one row holding all 3 languages as a
+/// single JSON object: `{"mr": "...", "hi": "...", "en": "..."}`. A
+/// language missing from the map means that language hasn't been
+/// customized — [getAcquisitionTemplates] callers should fall back to
+/// `defaultAcquisitionTemplate(lang)` from business_logic.dart in that
+/// case (the WhatsAppSettingsScreen editor and acquisitionOutreachMessage
+/// both already do this).
+const String kAcquisitionTemplatesSettingKey = 'acquisition_templates';
+
+/// Reads the owner's saved template overrides, keyed by language code
+/// ('mr' / 'hi' / 'en'). Returns an empty map (never throws) if no row
+/// exists yet or the read fails — callers fall back to the built-in
+/// defaults for any language not present here.
+Future<Map<String, String>> getAcquisitionTemplates(SupabaseQuerySchema crm) async {
+  try {
+    final row = await crm.from('settings').select('setting_value').eq('setting_key', kAcquisitionTemplatesSettingKey).maybeSingle();
+    final value = row?['setting_value'];
+    if (value is Map) {
+      return value.map((k, v) => MapEntry(k.toString(), v?.toString() ?? ''));
+    }
+  } catch (_) {
+    // Table not reachable — fall back to defaults rather than crashing.
+  }
+  return {};
+}
+
+/// Saves all 3 languages' templates in one write, replacing whatever was
+/// there before (the editor screen always sends the full current text of
+/// all 3 boxes together, so there's nothing to merge).
+Future<void> setAcquisitionTemplates(SupabaseQuerySchema crm, Map<String, String> templatesByCode) async {
+  await crm.from('settings').upsert({
+    'setting_key': kAcquisitionTemplatesSettingKey,
+    'setting_value': templatesByCode,
+    'updated_at': DateTime.now().toIso8601String(),
+  }, onConflict: 'setting_key');
+}
+
 /// Android package name for the WhatsApp Business app.
 const String whatsappBusinessPackage = 'com.whatsapp.w4b';
 

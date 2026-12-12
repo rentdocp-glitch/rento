@@ -1223,6 +1223,12 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   /// WhatsApp button on this screen and its daily-queue flow.
   OutreachLanguage _outreachLang = OutreachLanguage.marathi;
 
+  /// The owner's own edited wording for each language (keyed by language
+  /// code), if they've customized it in WhatsApp Settings — see
+  /// getAcquisitionTemplates in whatsapp_helper.dart. A language not in
+  /// this map just uses the built-in default wording.
+  Map<String, String> _templates = {};
+
   @override
   void initState() {
     super.initState();
@@ -1235,7 +1241,11 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
 
   Future<void> _loadOutreachLanguage() async {
     final code = await getOutreachLanguageCode(crm);
-    if (mounted) setState(() => _outreachLang = OutreachLanguage.fromCode(code));
+    final templates = await getAcquisitionTemplates(crm);
+    if (mounted) setState(() {
+      _outreachLang = OutreachLanguage.fromCode(code);
+      _templates = templates;
+    });
   }
 
   Future<void> _setOutreachLang(OutreachLanguage lang) async {
@@ -1518,7 +1528,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                   const SizedBox(width: 10),
                   WhatsAppActionButton(
                     phone: row['phone']?.toString(),
-                    message: acquisitionOutreachMessage(row, _outreachLang),
+                    message: acquisitionOutreachMessage(row, _outreachLang, _templates[_outreachLang.code]),
                   ),
                 ],
               ),
@@ -1712,7 +1722,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                 trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
                                   WhatsAppActionButton(
                                     phone: row['phone']?.toString(),
-                                    message: acquisitionOutreachMessage(row, _outreachLang),
+                                    message: acquisitionOutreachMessage(row, _outreachLang, _templates[_outreachLang.code]),
                                     onOpened: () async {
                                       final nowIso = DateTime.now().toIso8601String();
                                       try {
@@ -1940,6 +1950,10 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
   /// switching it on either screen switches both.
   OutreachLanguage _outreachLang = OutreachLanguage.marathi;
 
+  /// Same owner-edited template overrides as AcquisitionScreen — see
+  /// that class's own `_templates` field for details.
+  Map<String, String> _templates = {};
+
   @override
   void initState() {
     super.initState();
@@ -1949,7 +1963,12 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
 
   Future<void> _loadOutreachLanguage() async {
     final code = await getOutreachLanguageCode(crm);
-    if (mounted) setState(() => _outreachLang = OutreachLanguage.fromCode(code));
+    final templates = await getAcquisitionTemplates(crm);
+    if (!mounted) return;
+    setState(() {
+      _outreachLang = OutreachLanguage.fromCode(code);
+      _templates = templates;
+    });
   }
 
   Future<void> _setOutreachLang(OutreachLanguage lang) async {
@@ -2109,7 +2128,7 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
                                             _showError(context, 'No phone number.');
                                             return;
                                           }
-                                          final result = await openWhatsAppChat(recipientPhone: phone, message: acquisitionOutreachMessage(row, _outreachLang));
+                                          final result = await openWhatsAppChat(recipientPhone: phone, message: acquisitionOutreachMessage(row, _outreachLang, _templates[_outreachLang.code]));
                                           if (result == WhatsAppOpenResult.failed || result == WhatsAppOpenResult.invalidNumber) {
                                             if (mounted) _showError(context, 'Could not open WhatsApp for this number.');
                                             return;
@@ -4903,20 +4922,47 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
   bool _loading = true;
   bool _saving = false;
 
+  // Acquisition first-touch template editor (11 Dec 2026 request — "let
+  // me change it myself" instead of asking for an app update every time
+  // the wording needs a tweak). One controller per language, pre-filled
+  // with the owner's own saved version if they've customized it, else
+  // the built-in default — see defaultAcquisitionTemplate /
+  // getAcquisitionTemplates.
+  final _mrTemplateCtrl = TextEditingController();
+  final _hiTemplateCtrl = TextEditingController();
+  final _enTemplateCtrl = TextEditingController();
+  bool _savingTemplates = false;
+
   @override
   void initState() {
     super.initState();
     _load();
   }
 
+  @override
+  void dispose() {
+    _numberCtrl.dispose();
+    _mrTemplateCtrl.dispose();
+    _hiTemplateCtrl.dispose();
+    _enTemplateCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     final number = await getBusinessWhatsAppNumber(crm);
+    final templates = await getAcquisitionTemplates(crm);
     if (!mounted) return;
     setState(() {
       _numberCtrl.text = number;
+      _mrTemplateCtrl.text = _presentOrDefault(templates['mr'], OutreachLanguage.marathi);
+      _hiTemplateCtrl.text = _presentOrDefault(templates['hi'], OutreachLanguage.hindi);
+      _enTemplateCtrl.text = _presentOrDefault(templates['en'], OutreachLanguage.english);
       _loading = false;
     });
   }
+
+  String _presentOrDefault(String? saved, OutreachLanguage lang) =>
+      (saved != null && saved.trim().isNotEmpty) ? saved : defaultAcquisitionTemplate(lang);
 
   Future<void> _save() async {
     final value = _numberCtrl.text.trim();
@@ -4935,6 +4981,64 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _saveTemplates() async {
+    for (final ctrl in [_mrTemplateCtrl, _hiTemplateCtrl, _enTemplateCtrl]) {
+      if (ctrl.text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Template can\'t be empty — use Reset if unsure')));
+        return;
+      }
+    }
+    setState(() => _savingTemplates = true);
+    try {
+      await setAcquisitionTemplates(crm, {
+        'mr': _mrTemplateCtrl.text,
+        'hi': _hiTemplateCtrl.text,
+        'en': _enTemplateCtrl.text,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Templates saved — used from your very next message')));
+      }
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    } finally {
+      if (mounted) setState(() => _savingTemplates = false);
+    }
+  }
+
+  void _resetTemplate(TextEditingController ctrl, OutreachLanguage lang) {
+    setState(() => ctrl.text = defaultAcquisitionTemplate(lang));
+  }
+
+  Widget _templateEditor(String label, TextEditingController ctrl, OutreachLanguage lang) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: textDark)),
+              TextButton(
+                onPressed: () => _resetTemplate(ctrl, lang),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 0), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                child: const Text('Reset to default', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: ctrl,
+            minLines: 4,
+            maxLines: 8,
+            style: const TextStyle(fontSize: 13),
+            decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true, contentPadding: EdgeInsets.all(10)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -4960,6 +5064,31 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
                     style: FilledButton.styleFrom(backgroundColor: brandBlue),
                     onPressed: _saving ? null : _save,
                     child: _saving ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Text('Save'),
+                  ),
+                ),
+                const SizedBox(height: 28),
+                const Divider(),
+                const SizedBox(height: 12),
+                const Text('Acquisition first-touch templates', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: textDark)),
+                const SizedBox(height: 4),
+                const Text(
+                  'Edit the wording for each language below — change anything you like. '
+                  'Keep {name} and {property} somewhere in the text: the app fills those in '
+                  'automatically with that lead\'s own name and flat details.',
+                  style: TextStyle(fontSize: 12, color: textMuted, height: 1.35),
+                ),
+                const SizedBox(height: 14),
+                _templateEditor('Marathi', _mrTemplateCtrl, OutreachLanguage.marathi),
+                _templateEditor('Hindi', _hiTemplateCtrl, OutreachLanguage.hindi),
+                _templateEditor('English', _enTemplateCtrl, OutreachLanguage.english),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                    onPressed: _savingTemplates ? null : _saveTemplates,
+                    child: _savingTemplates
+                        ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Text('Save templates'),
                   ),
                 ),
                 const SizedBox(height: 24),
