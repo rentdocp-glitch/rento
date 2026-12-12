@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData, FilteringT
 import 'dart:typed_data';
 
 import 'package:android_intent_plus/android_intent.dart';
+import 'package:excel/excel.dart' as xls;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -4408,12 +4409,176 @@ class _MoreScreenState extends State<MoreScreen> {
           tile(Icons.bar_chart, 'Reports', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
           tile(Icons.chat_bubble_outline, 'WhatsApp Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WhatsAppSettingsScreen()))),
           tile(Icons.smart_toy_outlined, 'RENTO AI Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiSettingsScreen()))),
+          tile(Icons.ios_share, 'Export All Data', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExportDataScreen()))),
+          tile(Icons.upload_file_outlined, 'Bulk Upload', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BulkUploadChooserScreen()))),
           const SizedBox(height: 8),
           tile(Icons.logout, 'Log out', () => supabase.auth.signOut(), danger: true),
           const SizedBox(height: 16),
           if (_versionLabel.isNotEmpty)
             Center(child: Text(_versionLabel, style: const TextStyle(color: textMuted, fontSize: 11.5))),
         ],
+      ),
+    );
+  }
+}
+
+// ---------------- EXPORT ALL DATA ----------------
+
+/// Every rent_crm table the app itself reads/writes — kept as one list so
+/// a new table added anywhere else in the app is easy to add here too.
+const _exportTables = [
+  'customers',
+  'leads',
+  'acquisition_contacts',
+  'agreements',
+  'properties',
+  'payments',
+  'expenses',
+  'tasks',
+  'documents',
+  'import_batches',
+  'profiles',
+  'settings',
+  'ai_settings',
+  'ai_conversations',
+  'ai_messages',
+];
+
+/// One-tap "give me everything" export (12 Dec 2026 request — the owner
+/// wanted the CRM's full data in a sheet he could copy). Pulls every table
+/// above into one .xlsx workbook, one tab per table, and hands it to the
+/// phone's normal share sheet (WhatsApp/Gmail/Drive/Save to phone) — no
+/// server-side access needed, since it just runs the same reads the rest
+/// of the app already does, with the signed-in device's own connection.
+class ExportDataScreen extends StatefulWidget {
+  const ExportDataScreen({super.key});
+  @override
+  State<ExportDataScreen> createState() => _ExportDataScreenState();
+}
+
+class _ExportDataScreenState extends State<ExportDataScreen> {
+  bool _exporting = false;
+  String _status = '';
+
+  Future<void> _export() async {
+    setState(() {
+      _exporting = true;
+      _status = 'Starting…';
+    });
+    try {
+      final workbook = xls.Excel.createExcel();
+      final skipped = <String>[];
+
+      for (final table in _exportTables) {
+        if (mounted) setState(() => _status = 'Reading $table…');
+        List<Map<String, dynamic>> rows;
+        try {
+          rows = List<Map<String, dynamic>>.from(await crm.from(table).select());
+        } catch (e) {
+          skipped.add(table);
+          continue;
+        }
+
+        // Excel sheet names can't exceed 31 characters — every one of our
+        // table names is already short, but guard anyway in case a table
+        // is renamed/added later.
+        final sheetName = table.length > 31 ? table.substring(0, 31) : table;
+        final sheet = workbook[sheetName];
+
+        if (rows.isEmpty) {
+          sheet.appendRow([xls.TextCellValue('(no rows)')]);
+          continue;
+        }
+
+        // Column order: every key any row actually has, in first-seen
+        // order, since not every row in a loosely-typed JSONB-backed table
+        // necessarily has identical keys.
+        final columns = <String>[];
+        for (final row in rows) {
+          for (final key in row.keys) {
+            if (!columns.contains(key)) columns.add(key);
+          }
+        }
+
+        sheet.appendRow(columns.map((c) => xls.TextCellValue(c)).toList());
+        for (final row in rows) {
+          sheet.appendRow(columns.map((c) => xls.TextCellValue(_cellText(row[c]))).toList());
+        }
+      }
+
+      // The blank starter sheet xls.Excel.createExcel() always includes —
+      // drop it so the workbook only shows our own tabs, but only once at
+      // least one real table sheet exists (an Excel file can't have zero
+      // sheets, so if every single table read failed, leave the blank one
+      // in rather than error out on the delete itself).
+      if (workbook.sheets.length > 1) {
+        for (final name in List<String>.from(workbook.sheets.keys)) {
+          if (!_exportTables.contains(name)) workbook.delete(name);
+        }
+      }
+
+      final bytes = workbook.encode();
+      if (bytes == null) throw Exception('Could not build the Excel file');
+
+      if (!mounted) return;
+      final dateStamp = DateFormat('dd-MMM-yyyy').format(DateTime.now());
+      await Share.shareXFiles(
+        [XFile.fromData(Uint8List.fromList(bytes), name: 'RentoCRM-full-export-$dateStamp.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
+        text: 'RENTO CRM — full data export ($dateStamp)',
+      );
+
+      if (mounted) {
+        setState(() => _status = skipped.isEmpty ? 'Done — ${_exportTables.length} tables exported.' : 'Done — skipped (no access): ${skipped.join(', ')}');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = 'Export failed: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  String _cellText(dynamic value) {
+    if (value == null) return '';
+    if (value is Map || value is List) return jsonEncode(value);
+    return value.toString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar('Export All Data'),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: bgLight, borderRadius: BorderRadius.circular(12)),
+              child: Text(
+                'Pulls every table (customers, leads, acquisition contacts, agreements, properties, payments, '
+                'expenses, tasks, documents, and more) into one Excel file — one tab per table, every row, every '
+                'column exactly as stored. Then opens your phone\'s share sheet — send it to WhatsApp, Gmail, '
+                'Google Drive, or just save it — and you (or I, if you send it back here) can copy it into any '
+                'spreadsheet.',
+                style: const TextStyle(color: textMuted, fontSize: 13, height: 1.4),
+              ),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: brandBlue, padding: const EdgeInsets.symmetric(vertical: 14)),
+              onPressed: _exporting ? null : _export,
+              icon: _exporting
+                  ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.ios_share),
+              label: Text(_exporting ? 'Exporting…' : 'Export All Data'),
+            ),
+            if (_status.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text(_status, style: const TextStyle(color: textMuted, fontSize: 13)),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -5482,6 +5647,346 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+// ---------------- BULK UPLOAD (12 Dec 2026 request) ----------------
+//
+// A landing page for every "add many rows at once" flow in the app. Each
+// destination uses the same paste-based pattern as the original Acquisition
+// Contacts import (no file-picker dependency, no new Android permission) —
+// select+copy rows straight out of Google Sheets/Excel (including a copy of
+// the app's own "Export All Data" file) and paste them in.
+class BulkUploadChooserScreen extends StatelessWidget {
+  const BulkUploadChooserScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tile(IconData icon, String label, String sub, VoidCallback onTap) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: brandBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(icon, color: brandBlue, size: 20),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: textDark)),
+                        const SizedBox(height: 2),
+                        Text(sub, style: const TextStyle(fontSize: 12, color: textMuted)),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, color: textMuted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: topBar('Bulk Upload'),
+      body: ListView(
+        padding: const EdgeInsets.only(top: 12, bottom: 24),
+        children: [
+          tile(
+            Icons.contacts_outlined,
+            'Acquisition Contacts / Owner Leads',
+            'New flat-owner leads to call for the "has this been rented?" outreach',
+            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionImportScreen())),
+          ),
+          tile(
+            Icons.people_outline,
+            'Customers',
+            'New customers (owners or tenants) collected elsewhere',
+            () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerImportScreen())),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+const _customerImportFields = ['full_name', 'mobile', 'locality'];
+
+const _customerSampleCsv =
+    'full_name,mobile,locality\n'
+    'Rajesh Kumar,9876543210,Sinhagad Road\n'
+    'Priya Sharma,9823456789,Narhe';
+
+/// Bulk-adds new Customers (owners or tenants) — the one table that's safe
+/// to generic-import without touching anything else, since (unlike Leads,
+/// Agreements, Payments, etc.) it has no foreign key to another table that
+/// first needs to exist. Same paste → auto-map → duplicate-check-by-mobile
+/// → insert flow as AcquisitionImportScreen.
+class CustomerImportScreen extends StatefulWidget {
+  const CustomerImportScreen({super.key});
+  @override
+  State<CustomerImportScreen> createState() => _CustomerImportScreenState();
+}
+
+class _CustomerImportScreenState extends State<CustomerImportScreen> {
+  final _pasteCtrl = TextEditingController();
+  final _labelCtrl = TextEditingController(text: 'Customers import ${DateTime.now().toString().split(' ').first}');
+  String _customerType = 'owner'; // applied to every row unless the pasted data has its own customer_type column
+  List<String> _headers = [];
+  List<List<String>> _rows = [];
+  final Map<String, int?> _mapping = {for (final f in _customerImportFields) f: null};
+  bool _parsed = false;
+  bool _checked = false;
+  bool _importing = false;
+  List<int> _invalidRows = [];
+  List<int> _duplicateRows = [];
+  List<int> _validNewRows = [];
+
+  List<String> _splitLine(String line) {
+    final delim = line.contains('\t') ? '\t' : ',';
+    return line.split(delim).map((c) => c.trim()).toList();
+  }
+
+  void _parse() {
+    final text = _pasteCtrl.text.trim();
+    if (text.isEmpty) return;
+    final lines = text.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return;
+    final headers = _splitLine(lines.first);
+    final rows = lines.skip(1).map(_splitLine).toList();
+    setState(() {
+      _headers = headers;
+      _rows = rows;
+      _parsed = true;
+      _checked = false;
+      for (final f in _customerImportFields) {
+        final idx = headers.indexWhere((h) => h.toLowerCase().replaceAll(' ', '_').contains(f.split('_').first));
+        _mapping[f] = idx >= 0 ? idx : null;
+      }
+    });
+  }
+
+  Future<void> _checkDuplicates() async {
+    final mobileCol = _mapping['mobile'];
+    if (mobileCol == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Map the Mobile column first')));
+      return;
+    }
+    setState(() => _importing = true);
+    try {
+      final existing = await crm.from('customers').select('mobile');
+      final existingSet = List<Map<String, dynamic>>.from(existing).map((r) => (r['mobile'] ?? '').toString().trim()).toSet();
+      final seenInBatch = <String>{};
+      final invalid = <int>[];
+      final dup = <int>[];
+      final validNew = <int>[];
+      for (var i = 0; i < _rows.length; i++) {
+        final row = _rows[i];
+        final mobile = mobileCol < row.length ? row[mobileCol].trim() : '';
+        if (mobile.isEmpty) {
+          invalid.add(i);
+        } else if (existingSet.contains(mobile) || seenInBatch.contains(mobile)) {
+          dup.add(i);
+        } else {
+          seenInBatch.add(mobile);
+          validNew.add(i);
+        }
+      }
+      setState(() {
+        _invalidRows = invalid;
+        _duplicateRows = dup;
+        _validNewRows = validNew;
+        _checked = true;
+        _importing = false;
+      });
+    } catch (e) {
+      setState(() => _importing = false);
+      if (mounted) _showError(context, e);
+    }
+  }
+
+  Future<void> _import() async {
+    setState(() => _importing = true);
+    try {
+      final label = _labelCtrl.text.trim().isEmpty ? 'Customers import ${DateTime.now().toIso8601String()}' : _labelCtrl.text.trim();
+      final customerTypeCol = _mapping['customer_type']; // not in _customerImportFields, but harmless if absent
+      final toInsert = _validNewRows.map((i) {
+        final row = _rows[i];
+        String val(String field) {
+          final idx = _mapping[field];
+          if (idx == null || idx >= row.length) return '';
+          return row[idx].trim();
+        }
+        final rowCustomerType = (customerTypeCol != null && customerTypeCol < row.length) ? row[customerTypeCol].trim() : '';
+        return {
+          'full_name': val('full_name').isEmpty ? 'Unnamed (${val('mobile')})' : val('full_name'),
+          'mobile': val('mobile'),
+          'locality': val('locality').isEmpty ? null : val('locality'),
+          'customer_type': rowCustomerType.isEmpty ? _customerType : rowCustomerType,
+        };
+      }).toList();
+
+      if (toInsert.isNotEmpty) {
+        await crm.from('customers').insert(toInsert);
+      }
+      await crm.from('import_batches').insert({
+        'batch_label': label,
+        'total_rows': _rows.length,
+        'inserted_rows': toInsert.length,
+        'duplicate_rows': _duplicateRows.length,
+        'invalid_rows': _invalidRows.length,
+        'column_mapping': _mapping.map((k, v) => MapEntry(k, v)),
+        'invalid_row_report': {
+          'invalid_row_indexes': _invalidRows.take(200).toList(),
+          'duplicate_row_indexes': _duplicateRows.take(200).toList(),
+        },
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Imported ${toInsert.length} new customers (skipped ${_duplicateRows.length} duplicates, ${_invalidRows.length} invalid)')));
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pasteCtrl.dispose();
+    _labelCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar('Import Customers'),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Copy rows (with a header row) from Google Sheets or Excel, then paste them below. '
+            'Existing mobile numbers are automatically skipped — nothing gets imported twice.',
+            style: TextStyle(fontSize: 12.5, color: textMuted),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.copy_all_outlined, size: 18),
+              label: const Text('Copy sample format'),
+              onPressed: () {
+                Clipboard.setData(const ClipboardData(text: _customerSampleCsv));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sample format copied — paste it in Google Sheets/Excel as a starting template')));
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text('Import these as', style: TextStyle(fontSize: 12.5, color: textMuted, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'owner', label: Text('Owner')),
+              ButtonSegment(value: 'tenant', label: Text('Tenant')),
+            ],
+            selected: {_customerType},
+            onSelectionChanged: (s) => setState(() => _customerType = s.first),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _pasteCtrl,
+            maxLines: 8,
+            decoration: const InputDecoration(
+              labelText: 'Paste rows here (header row first)',
+              border: OutlineInputBorder(),
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: brandBlue),
+              onPressed: _parse,
+              child: const Text('Parse pasted rows'),
+            ),
+          ),
+          if (_parsed) ...[
+            const SizedBox(height: 16),
+            Text('${_rows.length} rows found. Map each column:', style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
+            ..._customerImportFields.map((f) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 110, child: Text(f, style: const TextStyle(fontSize: 12.5, color: textMuted))),
+                      Expanded(
+                        child: DropdownButtonFormField<int?>(
+                          initialValue: _mapping[f],
+                          isExpanded: true,
+                          decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                          items: [
+                            const DropdownMenuItem(value: null, child: Text('— not mapped —')),
+                            ..._headers.asMap().entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis))),
+                          ],
+                          onChanged: (v) => setState(() => _mapping[f] = v),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+            const SizedBox(height: 10),
+            TextField(controller: _labelCtrl, decoration: const InputDecoration(labelText: 'Batch label (for your own records)', border: OutlineInputBorder(), isDense: true)),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: _importing ? null : _checkDuplicates,
+                child: _importing && !_checked ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Check for duplicates'),
+              ),
+            ),
+            if (_checked) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: bgLight, borderRadius: BorderRadius.circular(10)),
+                child: Text(
+                  '${_validNewRows.length} new · ${_duplicateRows.length} already exist · ${_invalidRows.length} missing a mobile number',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A)),
+                  onPressed: (_importing || _validNewRows.isEmpty) ? null : _import,
+                  child: _importing
+                      ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : Text('Import ${_validNewRows.length} new customers'),
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
     );
   }
 }
