@@ -5939,7 +5939,7 @@ class _CustomerImportScreenState extends State<CustomerImportScreen> {
                       SizedBox(width: 110, child: Text(f, style: const TextStyle(fontSize: 12.5, color: textMuted))),
                       Expanded(
                         child: DropdownButtonFormField<int?>(
-                          initialValue: _mapping[f],
+                          value: _mapping[f],
                           isExpanded: true,
                           decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
                           items: [
