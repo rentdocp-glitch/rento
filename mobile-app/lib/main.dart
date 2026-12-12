@@ -4480,20 +4480,49 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
     _syncYearControllers();
     _totalCtrl.text = '${_fee.grandTotal}';
     _totalFocus.addListener(() {
-      if (!_totalFocus.hasFocus) _applyTotalOverride();
+      if (_totalFocus.hasFocus) {
+        // Select the whole existing number on tap, so the owner's first
+        // keystroke replaces it instead of landing in the middle/end and
+        // concatenating onto whatever was already there (12 Dec 2026 bug —
+        // a stray extra digit while editing silently turned "service fee"
+        // into a 7-8 digit garbage amount with no warning).
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _totalFocus.hasFocus) {
+            _totalCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _totalCtrl.text.length);
+          }
+        });
+      } else {
+        _applyTotalOverride();
+      }
     });
   }
+
+  // A real total for this business (small doorstep agreement fees) is
+  // never going to run into lakhs — this is a sanity ceiling, not a real
+  // business limit, purely to catch a mistyped/stuck-key entry (like
+  // "24999775") before it silently turns into a giant, obviously-wrong
+  // "profit" with no warning. Comfortably above any real total/rent this
+  // business actually sees.
+  static const _maxSaneTotal = 100000;
 
   /// Backs out the doorstep service fee from a manually typed total:
   /// serviceFee = enteredTotal − governmentTotal (government fees don't
   /// change with the service fee, so this is always well-defined). If the
   /// owner types a total below the government fees themselves, there's no
   /// valid service fee for it — clamp to ₹0 and tell them, rather than
-  /// silently going negative.
+  /// silently going negative. An implausibly huge entry (typo/stuck key)
+  /// is rejected the same way, rather than silently accepted.
   void _applyTotalOverride() {
     final entered = int.tryParse(_totalCtrl.text.trim());
     if (entered == null) {
       setState(() => _totalCtrl.text = '${_fee.grandTotal}'); // invalid/empty — revert
+      return;
+    }
+    if (entered > _maxSaneTotal) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${_inr(entered)} looks too high for a total — please check and re-enter')),
+      );
+      setState(() => _totalCtrl.text = '${_fee.grandTotal}'); // revert, nothing changed
       return;
     }
     final govTotal = _fee.governmentTotal;
