@@ -4436,10 +4436,20 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
   // Optional, staff-typed only — never auto-filled or guessed, so the
   // shared estimate/PDF never shows a name that wasn't actually given.
   final _customerNameCtrl = TextEditingController();
-  final _rentCtrl = TextEditingController(text: '29000');
-  final _depositCtrl = TextEditingController(text: '60000');
+  // Blank by default (12 Dec 2026 request) — the owner wants to fill in
+  // this client's actual rent/deposit and press Calculate, not see a
+  // leftover sample figure from the last agreement.
+  final _rentCtrl = TextEditingController();
+  final _depositCtrl = TextEditingController();
   final _monthsCtrl = TextEditingController(text: '11');
   final _serviceFeeCtrl = TextEditingController(text: '1000');
+
+  // The breakdown/total only ever reflect what was on screen at the last
+  // Calculate press (12 Dec 2026 request) — not a live, every-keystroke
+  // recalculation. Null until the owner has pressed Calculate at least
+  // once; editing a field afterward doesn't hide what's shown, it just
+  // goes stale until Calculate is pressed again.
+  FeeBreakdown? _calculatedFee;
 
   // Editable "Estimated Total" (12 Dec 2026 request): the owner often has
   // to match a figure the client has already agreed to pay (e.g. client
@@ -4478,7 +4488,6 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
       c.addListener(() => setState(() {}));
     }
     _syncYearControllers();
-    _totalCtrl.text = '${_fee.grandTotal}';
     _totalFocus.addListener(() {
       if (_totalFocus.hasFocus) {
         // Select the whole existing number on tap, so the owner's first
@@ -4513,19 +4522,24 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
   /// silently going negative. An implausibly huge entry (typo/stuck key)
   /// is rejected the same way, rather than silently accepted.
   void _applyTotalOverride() {
+    // The total field only shows/works once something has been calculated
+    // (hidden until then) — nothing to apply against otherwise.
+    final current = _calculatedFee;
+    if (current == null) return;
+
     final entered = int.tryParse(_totalCtrl.text.trim());
     if (entered == null) {
-      setState(() => _totalCtrl.text = '${_fee.grandTotal}'); // invalid/empty — revert
+      setState(() => _totalCtrl.text = '${current.grandTotal}'); // invalid/empty — revert
       return;
     }
     if (entered > _maxSaneTotal) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${_inr(entered)} looks too high for a total — please check and re-enter')),
       );
-      setState(() => _totalCtrl.text = '${_fee.grandTotal}'); // revert, nothing changed
+      setState(() => _totalCtrl.text = '${current.grandTotal}'); // revert, nothing changed
       return;
     }
-    final govTotal = _fee.governmentTotal;
+    final govTotal = current.governmentTotal;
     final newServiceFee = entered - govTotal;
     if (newServiceFee < 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -4534,10 +4548,49 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
       setState(() {
         _serviceFeeCtrl.text = '0';
         _totalCtrl.text = '$govTotal';
+        _calculatedFee = FeeBreakdown(
+          stampDuty: current.stampDuty,
+          registrationFee: current.registrationFee,
+          documentHandlingCharges: current.documentHandlingCharges,
+          governmentTotal: current.governmentTotal,
+          serviceFee: 0,
+          grandTotal: govTotal,
+        );
       });
       return;
     }
-    setState(() => _serviceFeeCtrl.text = '$newServiceFee');
+    setState(() {
+      _serviceFeeCtrl.text = '$newServiceFee';
+      _calculatedFee = FeeBreakdown(
+        stampDuty: current.stampDuty,
+        registrationFee: current.registrationFee,
+        documentHandlingCharges: current.documentHandlingCharges,
+        governmentTotal: current.governmentTotal,
+        serviceFee: newServiceFee,
+        grandTotal: entered,
+      );
+    });
+  }
+
+  /// Runs the calculation from whatever's currently in the Agreement
+  /// Details fields and reveals the Fee Breakdown + Estimated Total (12
+  /// Dec 2026 request — only on pressing Calculate, not live on every
+  /// keystroke). Requires rent/deposit (or each year's rent, for a
+  /// multi-year agreement) to actually be filled in first.
+  void _calculate() {
+    final missingSingle = !_multiYear && _rentCtrl.text.trim().isEmpty;
+    final missingMultiYear = _multiYear && _yearRentCtrls.any((c) => c.text.trim().isEmpty);
+    if (missingSingle || missingMultiYear || _depositCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Rent aur Deposit dono bharo')),
+      );
+      return;
+    }
+    final f = _fee;
+    setState(() {
+      _calculatedFee = f;
+      _totalCtrl.text = '${f.grandTotal}';
+    });
   }
 
   void _syncYearControllers() {
@@ -4598,7 +4651,9 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
       : '${_inr(_num(_rentCtrl).round())}/month × ${_monthsCtrl.text.isEmpty ? '0' : _monthsCtrl.text} months';
 
   String get _breakdownText {
-    final f = _fee;
+    // Only called from the WhatsApp/Copy/PDF buttons, which are disabled
+    // until Calculate has been pressed at least once — so this is safe.
+    final f = _calculatedFee!;
     return 'Rent Agreement Fee Estimate\n'
         '${_customerLine.isNotEmpty ? 'For: $_customerLine\n' : ''}'
         'Rent: $_periodLine\n'
@@ -4653,7 +4708,9 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
   }
 
   Future<Uint8List> _buildPdfBytes() async {
-    final f = _fee;
+    // Only called from the PDF button, disabled until Calculate has been
+    // pressed at least once — so this is safe.
+    final f = _calculatedFee!;
     final doc = pw.Document();
     final blue = PdfColor.fromInt(0xFF2452E8);
     final muted = PdfColor.fromInt(0xFF6B7280);
@@ -4764,7 +4821,7 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
     );
   }
 
-  Widget _numField(String label, TextEditingController ctrl, {bool enabled = true}) {
+  Widget _numField(String label, TextEditingController ctrl, {bool enabled = true, String? hintText}) {
     return TextField(
       controller: ctrl,
       enabled: enabled,
@@ -4772,6 +4829,7 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
       inputFormatters: _digitsOnly,
       decoration: InputDecoration(
         labelText: label,
+        hintText: hintText,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         isDense: true,
         filled: true,
@@ -4795,12 +4853,11 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final f = _fee;
-    // Keep the editable total in sync with whatever the other fields now
-    // compute to — but only while the owner isn't actively typing into it,
-    // so we never fight their keystrokes (see _applyTotalOverride, which
-    // runs when they finish editing it instead).
-    if (!_totalFocus.hasFocus) {
+    // Only what was on screen at the last Calculate press — never a live,
+    // every-keystroke recomputation (12 Dec 2026 request). Null until the
+    // owner has pressed Calculate at least once.
+    final f = _calculatedFee;
+    if (f != null && !_totalFocus.hasFocus) {
       final computed = '${f.grandTotal}';
       if (_totalCtrl.text != computed) _totalCtrl.text = computed;
     }
@@ -4833,9 +4890,9 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
               ),
               const SizedBox(height: 12),
               if (!_multiYear) ...[
-                _numField('Monthly rent (₹)', _rentCtrl),
+                _numField('Monthly rent (₹)', _rentCtrl, hintText: 'e.g. 18000'),
                 const SizedBox(height: 12),
-                _numField('Security deposit (₹)', _depositCtrl),
+                _numField('Security deposit (₹)', _depositCtrl, hintText: 'e.g. 32000'),
                 const SizedBox(height: 12),
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   SizedBox(width: 130, child: _numField('Duration (months)', _monthsCtrl)),
@@ -4897,68 +4954,83 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
               ],
               const SizedBox(height: 4),
               _numField('Our doorstep service fee (₹) — editable', _serviceFeeCtrl),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          _sectionCard(
-            title: 'Fee Breakdown',
-            icon: Icons.receipt_long_outlined,
-            children: [
-              _row('Stamp duty', _inr(f.stampDuty)),
-              _row('Registration fee', _inr(f.registrationFee)),
-              _row('Document handling charges', _inr(f.documentHandlingCharges)),
-              const Divider(),
-              _row('Government fees total', _inr(f.governmentTotal), muted: true),
-              _row('Doorstep service', _inr(f.serviceFee)),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-
-          // Estimated total — the one number that matters most, called out
-          // on its own in a filled brand-colour banner rather than buried
-          // as just another row in the breakdown card. Editable (12 Dec
-          // 2026 request): type the amount the client actually agreed to
-          // pay and the doorstep service fee above auto-adjusts to match —
-          // government fees stay fixed, so the whole difference lands in
-          // the service fee, which is the owner's own profit.
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [brandBlue, brandBlueDark], begin: Alignment.centerLeft, end: Alignment.centerRight),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                const Text('Estimated Total\n(tap ₹ to edit)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5, height: 1.3)),
-                SizedBox(
-                  width: 170,
-                  child: TextField(
-                    controller: _totalCtrl,
-                    focusNode: _totalFocus,
-                    textAlign: TextAlign.right,
-                    keyboardType: const TextInputType.numberWithOptions(),
-                    inputFormatters: _digitsOnly,
-                    onSubmitted: (_) => _totalFocus.unfocus(),
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24),
-                    cursorColor: Colors.white,
-                    decoration: const InputDecoration(
-                      prefixText: '₹',
-                      prefixStyle: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: brandBlue, padding: const EdgeInsets.symmetric(vertical: 13)),
+                  onPressed: _calculate,
+                  child: const Text('Calculate'),
                 ),
+              ),
+            ],
+          ),
+
+          // Fee Breakdown + Estimated Total only appear once Calculate has
+          // been pressed at least once (12 Dec 2026 request) — not a live,
+          // every-keystroke computation shown before the owner has even
+          // finished typing the rent/deposit.
+          if (f != null) ...[
+            const SizedBox(height: 16),
+
+            _sectionCard(
+              title: 'Fee Breakdown',
+              icon: Icons.receipt_long_outlined,
+              children: [
+                _row('Stamp duty', _inr(f.stampDuty)),
+                _row('Registration fee', _inr(f.registrationFee)),
+                _row('Document handling charges', _inr(f.documentHandlingCharges)),
+                const Divider(),
+                _row('Government fees total', _inr(f.governmentTotal), muted: true),
+                _row('Doorstep service', _inr(f.serviceFee)),
               ],
             ),
-          ),
+
+            const SizedBox(height: 12),
+
+            // Estimated total — the one number that matters most, called out
+            // on its own in a filled brand-colour banner rather than buried
+            // as just another row in the breakdown card. Editable (12 Dec
+            // 2026 request): type the amount the client actually agreed to
+            // pay and the doorstep service fee above auto-adjusts to match —
+            // government fees stay fixed, so the whole difference lands in
+            // the service fee, which is the owner's own profit.
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [brandBlue, brandBlueDark], begin: Alignment.centerLeft, end: Alignment.centerRight),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  const Text('Estimated Total\n(tap ₹ to edit)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5, height: 1.3)),
+                  SizedBox(
+                    width: 170,
+                    child: TextField(
+                      controller: _totalCtrl,
+                      focusNode: _totalFocus,
+                      textAlign: TextAlign.right,
+                      keyboardType: const TextInputType.numberWithOptions(),
+                      inputFormatters: _digitsOnly,
+                      onSubmitted: (_) => _totalFocus.unfocus(),
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24),
+                      cursorColor: Colors.white,
+                      decoration: const InputDecoration(
+                        prefixText: '₹',
+                        prefixStyle: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
 
           const SizedBox(height: 16),
           Container(
@@ -4983,7 +5055,7 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
               Expanded(
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: const Color(0xFF16A34A), padding: const EdgeInsets.symmetric(vertical: 13)),
-                  onPressed: _sharing ? null : _shareOnWhatsApp,
+                  onPressed: (_sharing || _calculatedFee == null) ? null : _shareOnWhatsApp,
                   icon: const Icon(Icons.chat_bubble_outline, size: 18),
                   label: const Text('WhatsApp'),
                 ),
@@ -4992,7 +5064,7 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13)),
-                  onPressed: _sharing ? null : _copyBreakdown,
+                  onPressed: (_sharing || _calculatedFee == null) ? null : _copyBreakdown,
                   icon: const Icon(Icons.copy, size: 18),
                   label: const Text('Copy'),
                 ),
@@ -5001,7 +5073,7 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
               Expanded(
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: brandBlue, padding: const EdgeInsets.symmetric(vertical: 13)),
-                  onPressed: _sharing ? null : _downloadPdf,
+                  onPressed: (_sharing || _calculatedFee == null) ? null : _downloadPdf,
                   icon: _sharing
                       ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                       : const Icon(Icons.picture_as_pdf_outlined, size: 18),
