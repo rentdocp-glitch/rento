@@ -4440,6 +4440,19 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
   final _depositCtrl = TextEditingController(text: '60000');
   final _monthsCtrl = TextEditingController(text: '11');
   final _serviceFeeCtrl = TextEditingController(text: '1000');
+
+  // Editable "Estimated Total" (12 Dec 2026 request): the owner often has
+  // to match a figure the client has already agreed to pay (e.g. client
+  // wants to pay ₹2,600 flat) rather than build up to whatever the normal
+  // service fee produces. Typing a new total here backs out the doorstep
+  // service fee that makes the breakdown add up to it — government fees
+  // (stamp duty/registration/handling) are fixed, so the whole gap/saving
+  // is absorbed into the service fee, which is the owner's own profit line.
+  // Only applied when the field loses focus/is submitted, so normal typing
+  // isn't fought mid-keystroke; kept in sync with the computed total the
+  // rest of the time (see build()).
+  final _totalCtrl = TextEditingController();
+  final _totalFocus = FocusNode();
   bool _multiYear = false;
   int _numYears = 2;
   final List<TextEditingController> _yearRentCtrls = [];
@@ -4465,6 +4478,37 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
       c.addListener(() => setState(() {}));
     }
     _syncYearControllers();
+    _totalCtrl.text = '${_fee.grandTotal}';
+    _totalFocus.addListener(() {
+      if (!_totalFocus.hasFocus) _applyTotalOverride();
+    });
+  }
+
+  /// Backs out the doorstep service fee from a manually typed total:
+  /// serviceFee = enteredTotal − governmentTotal (government fees don't
+  /// change with the service fee, so this is always well-defined). If the
+  /// owner types a total below the government fees themselves, there's no
+  /// valid service fee for it — clamp to ₹0 and tell them, rather than
+  /// silently going negative.
+  void _applyTotalOverride() {
+    final entered = int.tryParse(_totalCtrl.text.trim());
+    if (entered == null) {
+      setState(() => _totalCtrl.text = '${_fee.grandTotal}'); // invalid/empty — revert
+      return;
+    }
+    final govTotal = _fee.governmentTotal;
+    final newServiceFee = entered - govTotal;
+    if (newServiceFee < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Total can\'t be less than government fees (${_inr(govTotal)})')),
+      );
+      setState(() {
+        _serviceFeeCtrl.text = '0';
+        _totalCtrl.text = '$govTotal';
+      });
+      return;
+    }
+    setState(() => _serviceFeeCtrl.text = '$newServiceFee');
   }
 
   void _syncYearControllers() {
@@ -4485,6 +4529,8 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
     _depositCtrl.dispose();
     _monthsCtrl.dispose();
     _serviceFeeCtrl.dispose();
+    _totalCtrl.dispose();
+    _totalFocus.dispose();
     for (final c in _yearRentCtrls) {
       c.dispose();
     }
@@ -4721,6 +4767,14 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
   @override
   Widget build(BuildContext context) {
     final f = _fee;
+    // Keep the editable total in sync with whatever the other fields now
+    // compute to — but only while the owner isn't actively typing into it,
+    // so we never fight their keystrokes (see _applyTotalOverride, which
+    // runs when they finish editing it instead).
+    if (!_totalFocus.hasFocus) {
+      final computed = '${f.grandTotal}';
+      if (_totalCtrl.text != computed) _totalCtrl.text = computed;
+    }
     return Scaffold(
       appBar: topBar('Fee Calculator'),
       body: ListView(
@@ -4836,19 +4890,43 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
 
           // Estimated total — the one number that matters most, called out
           // on its own in a filled brand-colour banner rather than buried
-          // as just another row in the breakdown card.
+          // as just another row in the breakdown card. Editable (12 Dec
+          // 2026 request): type the amount the client actually agreed to
+          // pay and the doorstep service fee above auto-adjusts to match —
+          // government fees stay fixed, so the whole difference lands in
+          // the service fee, which is the owner's own profit.
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             decoration: BoxDecoration(
               gradient: const LinearGradient(colors: [brandBlue, brandBlueDark], begin: Alignment.centerLeft, end: Alignment.centerRight),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const Text('Estimated Total', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14.5)),
-                Text(_inr(f.grandTotal), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24)),
+                const Text('Estimated Total\n(tap ₹ to edit)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5, height: 1.3)),
+                SizedBox(
+                  width: 170,
+                  child: TextField(
+                    controller: _totalCtrl,
+                    focusNode: _totalFocus,
+                    textAlign: TextAlign.right,
+                    keyboardType: const TextInputType.numberWithOptions(),
+                    inputFormatters: _digitsOnly,
+                    onSubmitted: (_) => _totalFocus.unfocus(),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24),
+                    cursorColor: Colors.white,
+                    decoration: const InputDecoration(
+                      prefixText: '₹',
+                      prefixStyle: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
