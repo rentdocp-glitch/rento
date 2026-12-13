@@ -428,19 +428,27 @@ class QuickActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       child: SizedBox(
-        width: 72,
+        width: 68,
         child: Column(
           children: [
             Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(28)),
-              child: Icon(icon, color: color, size: 24),
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [color.withOpacity(0.20), color.withOpacity(0.10)],
+                ),
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [BoxShadow(color: color.withOpacity(0.18), blurRadius: 8, offset: const Offset(0, 3))],
+              ),
+              child: Icon(icon, color: color, size: 26),
             ),
             const SizedBox(height: 6),
-            Text(label, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 11, color: textDark, fontWeight: FontWeight.w600)),
+            Text(label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: textDark, fontWeight: FontWeight.w700)),
           ],
         ),
       ),
@@ -774,16 +782,31 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(child: _screens[_index]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Home'),
-          NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Customers'),
-          NavigationDestination(icon: Icon(Icons.call_outlined), selectedIcon: Icon(Icons.call), label: 'Leads'),
-          NavigationDestination(icon: Icon(Icons.description_outlined), selectedIcon: Icon(Icons.description), label: 'Agreements'),
-          NavigationDestination(icon: Icon(Icons.more_horiz), selectedIcon: Icon(Icons.more_horiz), label: 'More'),
-        ],
+      bottomNavigationBar: NavigationBarTheme(
+        data: NavigationBarThemeData(
+          height: 66,
+          labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+                fontSize: 11.5,
+                fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w600,
+                color: states.contains(WidgetState.selected) ? brandBlue : textMuted,
+              )),
+          iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+                size: 25,
+                color: states.contains(WidgetState.selected) ? brandBlue : textMuted,
+              )),
+          indicatorColor: brandBlue.withOpacity(0.14),
+        ),
+        child: NavigationBar(
+          selectedIndex: _index,
+          onDestinationSelected: (i) => setState(() => _index = i),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Home'),
+            NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Customers'),
+            NavigationDestination(icon: Icon(Icons.call_outlined), selectedIcon: Icon(Icons.call), label: 'Leads'),
+            NavigationDestination(icon: Icon(Icons.description_outlined), selectedIcon: Icon(Icons.description), label: 'Agreements'),
+            NavigationDestination(icon: Icon(Icons.more_horiz), selectedIcon: Icon(Icons.more_horiz), label: 'More'),
+          ],
+        ),
       ),
     );
   }
@@ -1022,9 +1045,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           children: [
                             QuickActionButton(icon: Icons.person_add_alt_1, label: 'Customer', color: brandBlue, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen()))),
                             QuickActionButton(icon: Icons.add_call, label: 'Lead', color: warningAmber, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen()))),
-                            QuickActionButton(icon: Icons.note_add_outlined, label: 'Agreement', color: const Color(0xFF8B5CF6), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
-                            QuickActionButton(icon: Icons.playlist_add_check, label: 'Task', color: successGreen, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
-                            QuickActionButton(icon: Icons.contacts_outlined, label: 'Acquisition', color: const Color(0xFFDB2777), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
+                            QuickActionButton(icon: Icons.description, label: 'Agreement', color: const Color(0xFF8B5CF6), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
+                            QuickActionButton(icon: Icons.task_alt, label: 'Task', color: successGreen, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
+                            QuickActionButton(icon: Icons.contact_page, label: 'Acquisition', color: const Color(0xFFDB2777), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
                           ],
                         ),
                         const SizedBox(height: 22),
@@ -1036,7 +1059,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           crossAxisCount: 2,
                           mainAxisSpacing: 12,
                           crossAxisSpacing: 12,
-                          childAspectRatio: 1.35,
+                          childAspectRatio: 1.56,
                           children: _overviewKeys
                               .map((k) => _StatCard(
                                     label: k,
@@ -1057,7 +1080,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           crossAxisCount: 2,
                           mainAxisSpacing: 12,
                           crossAxisSpacing: 12,
-                          childAspectRatio: 1.35,
+                          childAspectRatio: 1.56,
                           children: [
                             _StatCard(
                               label: 'Active Agreements',
@@ -1102,7 +1125,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           crossAxisCount: 2,
                           mainAxisSpacing: 12,
                           crossAxisSpacing: 12,
-                          childAspectRatio: 1.5,
+                          childAspectRatio: 1.56,
                           children: [
                             _StatCard(
                               label: 'Total Expenses',
@@ -1146,14 +1169,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     void openMore() => Navigator.push(context, MaterialPageRoute(builder: (_) => const MoreScreen()));
 
     Widget pill(IconData icon, String text) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(color: Colors.white.withOpacity(0.22), borderRadius: BorderRadius.circular(20)),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.28),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withOpacity(0.35)),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, color: Colors.white, size: 13),
-              const SizedBox(width: 4),
-              Text(text, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 5),
+              Text(text, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
             ],
           ),
         );
@@ -1169,7 +1196,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [brandBlueDark.withOpacity(0.60), brandBlue.withOpacity(0.30), Colors.black.withOpacity(0.55)],
+                colors: [brandBlueDark.withOpacity(0.72), brandBlue.withOpacity(0.42), Colors.black.withOpacity(0.62)],
               ),
             ),
           ),
@@ -1183,18 +1210,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     InkWell(borderRadius: BorderRadius.circular(20), onTap: openMore, child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.menu, color: Colors.white, size: 23))),
                     const SizedBox(width: 6),
                     Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.22), borderRadius: BorderRadius.circular(9)),
-                      child: const Icon(Icons.home_work_rounded, color: Colors.white, size: 16),
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.24), borderRadius: BorderRadius.circular(10)),
+                      child: const Icon(Icons.home_work_rounded, color: Colors.white, size: 19),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 9),
                     const Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('RENTO CRM', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16.5, height: 1.1), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          Text('Rent Agreement Service • Pune', style: TextStyle(color: Colors.white70, fontSize: 10), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text('RENTO CRM', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 19, height: 1.1, letterSpacing: 0.2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text('Rent Agreement Service • Pune', style: TextStyle(color: Colors.white70, fontSize: 10.5), maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
                       ),
                     ),
@@ -1224,9 +1251,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildRecentActivity() {
     if (_recentActivity.isEmpty) {
       return Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
-        child: const Text('No recent activity yet.', style: TextStyle(color: textMuted, fontSize: 13)),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: textMuted.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+              child: Icon(Icons.history_toggle_off, color: textMuted.withOpacity(0.8), size: 18),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(child: Text('No recent activity yet.', style: TextStyle(color: textMuted, fontSize: 13, fontWeight: FontWeight.w500))),
+          ],
+        ),
       );
     }
     IconData iconFor(String entityType) => switch (entityType) {
@@ -1238,27 +1275,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
           'document' => Icons.folder_outlined,
           _ => Icons.circle_notifications_outlined,
         };
+    Color colorFor(String entityType) => switch (entityType) {
+          'agreement' => const Color(0xFFDB2777),
+          'payment' => successGreen,
+          'customer' => brandBlue,
+          'lead' => warningAmber,
+          'task' => const Color(0xFF7C3AED),
+          'document' => const Color(0xFF0284C7),
+          _ => textMuted,
+        };
     return Container(
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cardBorder),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 3))],
+      ),
       child: Column(
         children: _recentActivity.map((row) {
           final isLast = row == _recentActivity.last;
           final ts = DateTime.tryParse(row['created_at']?.toString() ?? '');
+          final entityType = row['entity_type']?.toString() ?? '';
+          final tint = colorFor(entityType);
           return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             decoration: isLast ? null : const BoxDecoration(border: Border(bottom: BorderSide(color: cardBorder))),
             child: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(color: brandBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(9)),
-                  child: Icon(iconFor(row['entity_type']?.toString() ?? ''), color: brandBlue, size: 16),
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(color: tint.withOpacity(0.16), borderRadius: BorderRadius.circular(11)),
+                  child: Icon(iconFor(entityType), color: tint, size: 19),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(row['description']?.toString() ?? row['action']?.toString() ?? '', style: const TextStyle(fontSize: 12.5, color: textDark, fontWeight: FontWeight.w600), maxLines: 2),
+                  child: Text(row['description']?.toString() ?? row['action']?.toString() ?? '', style: const TextStyle(fontSize: 13.5, color: textDark, fontWeight: FontWeight.w600), maxLines: 2),
                 ),
-                if (ts != null) Text(DateFormat('d MMM, h:mm a').format(ts), style: const TextStyle(fontSize: 10.5, color: textMuted)),
+                if (ts != null) ...[
+                  const SizedBox(width: 8),
+                  Text(DateFormat('d MMM, h:mm a').format(ts), style: const TextStyle(fontSize: 11, color: textMuted, fontWeight: FontWeight.w600)),
+                ],
               ],
             ),
           );
@@ -1329,39 +1385,45 @@ class _StatCard extends StatelessWidget {
   const _StatCard({required this.label, required this.value, required this.icon, this.color = brandBlue, this.onTap, this.pastel = false});
   @override
   Widget build(BuildContext context) {
-    final bg = pastel ? Color.alphaBlend(color.withOpacity(0.13), Colors.white) : Colors.white;
+    final topTint = pastel ? color.withOpacity(0.16) : Colors.white;
+    final bottomTint = pastel ? color.withOpacity(0.04) : Colors.white;
     return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(18),
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: pastel ? color.withOpacity(0.18) : cardBorder),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.035), blurRadius: 8, offset: const Offset(0, 3))],
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color.alphaBlend(topTint, Colors.white), Color.alphaBlend(bottomTint, Colors.white)],
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: pastel ? color.withOpacity(0.20) : cardBorder),
+            boxShadow: [BoxShadow(color: color.withOpacity(0.12), blurRadius: 10, offset: const Offset(0, 4))],
           ),
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(color: color.withOpacity(pastel ? 0.22 : 0.1), borderRadius: BorderRadius.circular(10)),
-                    child: Icon(icon, color: color, size: 18),
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(color: color.withOpacity(pastel ? 0.24 : 0.1), borderRadius: BorderRadius.circular(8)),
+                    child: Icon(icon, color: color, size: 17),
                   ),
-                  if (onTap != null) Icon(Icons.chevron_right, color: textMuted.withOpacity(0.7), size: 18),
+                  if (onTap != null) Icon(Icons.chevron_right_rounded, color: textMuted.withOpacity(0.55), size: 15),
                 ],
               ),
-              const Spacer(),
-              Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: textDark), maxLines: 1, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 2),
-              Text(label, style: const TextStyle(color: textMuted, fontSize: 11.5, fontWeight: FontWeight.w500), maxLines: 2),
+              const SizedBox(height: 4),
+              Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: textDark, letterSpacing: -0.3), maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(label, style: const TextStyle(color: textMuted, fontSize: 11, fontWeight: FontWeight.w600, height: 1.1), maxLines: 2, overflow: TextOverflow.ellipsis),
             ],
           ),
         ),
