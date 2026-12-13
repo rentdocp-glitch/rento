@@ -912,10 +912,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _load() async {
     try {
+      await sweepStaleDailyData();
       final todayStr = DateTime.now().toIso8601String().substring(0, 10);
       final monthStart = DateTime(DateTime.now().year, DateTime.now().month, 1).toIso8601String().substring(0, 10);
 
-      final newAcquisitionContacts = await crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'New Data').count(CountOption.exact);
+      final newAcquisitionContacts = await crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'Daily Data').count(CountOption.exact);
       final messagedToday = await crm.from('acquisition_contacts').select('id').gte('last_contact_at', todayStr).count(CountOption.exact);
       final messagedTotal = await crm.from('acquisition_contacts').select('id').not('last_contact_at', 'is', null).count(CountOption.exact);
       final newLeads = await crm.from('leads').select('id').eq('status', 'New').count(CountOption.exact);
@@ -1330,7 +1331,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     Widget? screen;
     switch (key) {
       case 'New Acquisition Contacts':
-        screen = const AcquisitionScreen(initialStatusFilter: 'New Data');
+        screen = const AcquisitionScreen(initialStatusFilter: 'Daily Data');
         break;
       case 'Messaged Today':
         screen = const AcquisitionScreen(initialMessagedFilter: 'today');
@@ -1688,10 +1689,34 @@ class _CustomersScreenState extends State<CustomersScreen> {
 // real Lead + Customer once there's been a genuine conversation.
 
 const acquisitionStatuses = [
-  'New Data', 'Consent Pending', 'Eligible for WhatsApp', 'Campaign Sent', 'Delivered', 'Replied',
+  'Daily Data', 'New Data', 'Consent Pending', 'Eligible for WhatsApp', 'Campaign Sent', 'Delivered', 'Replied',
   'Interested', 'Property Available', 'Tenant Finalized', 'Agreement Required', 'Follow-up',
   'Converted', 'Not Interested', 'Invalid Number', 'Do Not Contact',
 ];
+
+/// 5 Dec 2026 request: every freshly added/imported acquisition contact now
+/// starts life as 'Daily Data' instead of 'New Data' — a short-lived bucket
+/// so staff can tell today's/this-week's brand-new uploads apart from the
+/// older unactioned backlog at a glance. [sweepStaleDailyData] below moves
+/// anything still sitting here past this window into 'New Data' on its own.
+const dailyDataWindow = Duration(days: 5);
+
+/// Moves any acquisition_contacts row still sitting in 'Daily Data' past
+/// [dailyDataWindow] (5 days) into 'New Data' — called from both the
+/// Dashboard load and the Acquisition screen load, so the "New Acquisition
+/// Contacts" KPI and the Daily Data filter stay accurate whichever screen
+/// is opened first. Failure here is non-critical and silent: the row(s)
+/// just stay in Daily Data until the next successful sweep.
+Future<void> sweepStaleDailyData() async {
+  try {
+    final cutoff = DateTime.now().subtract(dailyDataWindow).toIso8601String();
+    await crm
+        .from('acquisition_contacts')
+        .update({'acquisition_status': 'New Data'})
+        .eq('acquisition_status', 'Daily Data')
+        .lt('created_at', cutoff);
+  } catch (_) {}
+}
 
 // acquisitionOutreachMessage(row) now lives in business_logic.dart (pure,
 // unit-tested) — personalizes the first-touch message with this row's own
@@ -1721,7 +1746,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   int _totalCount = 0;
   bool _loading = true;
   String _query = '';
-  String _statusFilter = 'New Data';
+  String _statusFilter = 'Daily Data';
   String _localityFilter = 'All';
   List<String> _localities = ['All'];
   Timer? _debounce;
@@ -1857,6 +1882,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      await sweepStaleDailyData();
       final todayStr = DateTime.now().toIso8601String().substring(0, 10);
       var builder = crm.from('acquisition_contacts').select();
       var countFilter = crm.from('acquisition_contacts').select('id');
@@ -2487,7 +2513,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
           'remarks': remarks.text.trim().isEmpty ? null : remarks.text.trim(),
           'import_batch': 'manual-entry',
           'import_source': 'Manual (app)',
-          'acquisition_status': 'New Data',
+          'acquisition_status': 'Daily Data',
         });
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Contact added')));
@@ -6716,7 +6742,7 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
           'remarks': val('remarks').isEmpty ? null : val('remarks'),
           'import_batch': label,
           'import_source': 'app_paste_import',
-          'acquisition_status': 'New Data',
+          'acquisition_status': 'Daily Data',
           'consent_status': 'unknown',
         };
       }).toList();
