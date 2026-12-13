@@ -30,6 +30,73 @@ SupabaseQuerySchema get crm => supabase.schema('rent_crm');
 final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 final dfmt = DateFormat('dd MMM yyyy');
 
+// ---------------- CROSS-SCREEN PHONE LOOKUP ----------------
+// A raw phone number only lives in two places in this schema: a customer's
+// `mobile` (rent_crm.customers) and a cold-outreach contact's `phone`
+// (rent_crm.acquisition_contacts) — everywhere else (leads, agreements,
+// properties) a person is referenced via customer_id/owner_id, so their
+// number is really the same customers row. `phone_digits`/`mobile_digits`
+// are DB-generated, digits-only, last-10 columns (see the Dec 2026
+// migration) that match regardless of how the number was typed or pasted
+// ("+91 86000 01369" vs "8600001369"). These two lookups let a screen that
+// found nothing locally for a phone-like search check the *other* table and
+// offer to open the matching record there, so a number is never a dead end
+// just because it's filed under a different list.
+
+/// A customer whose mobile_digits exactly equals [digits10], or null if
+/// there isn't one (or digits10 isn't a full 10-digit number).
+Future<Map<String, dynamic>?> findCustomerByPhoneDigits(String digits10) async {
+  if (digits10.length != 10) return null;
+  try {
+    return await crm.from('customers').select().eq('mobile_digits', digits10).limit(1).maybeSingle();
+  } catch (_) {
+    return null; // non-critical lookup — a failure here just skips the hint
+  }
+}
+
+/// An acquisition_contacts row whose phone_digits exactly equals [digits10],
+/// or null if there isn't one (or digits10 isn't a full 10-digit number).
+Future<Map<String, dynamic>?> findAcquisitionContactByPhoneDigits(String digits10) async {
+  if (digits10.length != 10) return null;
+  try {
+    return await crm.from('acquisition_contacts').select().eq('phone_digits', digits10).limit(1).maybeSingle();
+  } catch (_) {
+    return null;
+  }
+}
+
+/// A small tappable banner used by both CustomersScreen and AcquisitionScreen
+/// when a phone-like search found nothing locally but the number exists on
+/// the *other* list — e.g. you searched a number in Acquisition Contacts and
+/// it's actually already a saved Customer. Tapping it opens that record.
+class FoundElsewhereBanner extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  const FoundElsewhereBanner({super.key, required this.label, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: brandBlue.withOpacity(0.08), borderRadius: BorderRadius.circular(10), border: Border.all(color: brandBlue.withOpacity(0.3))),
+          child: Row(
+            children: [
+              const Icon(Icons.phone_forwarded_outlined, size: 18, color: brandBlue),
+              const SizedBox(width: 8),
+              Expanded(child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: brandBlue))),
+              const Icon(Icons.chevron_right, size: 18, color: brandBlue),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ---------------- IN-APP UPDATE CHECK ----------------
 // This APK is sideloaded (not on the Play Store), so Android never updates
 // it on its own. Instead, every CI build publishes a GitHub Release tagged
@@ -977,7 +1044,11 @@ class _StatCard extends StatelessWidget {
 // ---------------- CUSTOMERS ----------------
 
 class CustomersScreen extends StatefulWidget {
-  const CustomersScreen({super.key});
+  /// Opens the list and immediately shows this customer's edit sheet, once
+  /// it's loaded — used when a phone number was searched elsewhere (e.g. in
+  /// Acquisition Contacts) and found to already be a saved Customer.
+  final String? autoOpenMobileDigits;
+  const CustomersScreen({super.key, this.autoOpenMobileDigits});
   @override
   State<CustomersScreen> createState() => _CustomersScreenState();
 }
@@ -992,10 +1063,29 @@ class _CustomersScreenState extends State<CustomersScreen> {
   // still in flight. See business_logic_test.dart's note on this pattern.
   bool _submitting = false;
 
+  /// Set after a phone-like search here comes back empty but that number
+  /// exists as an Acquisition Contact — tap to open it, rather than it
+  /// looking like the number simply isn't anywhere in the CRM.
+  Map<String, dynamic>? _foundElsewhereAcquisition;
+  bool _autoOpenHandled = false;
+
   @override
   void initState() {
     super.initState();
     _load();
+    if (widget.autoOpenMobileDigits != null) _autoOpenFor(widget.autoOpenMobileDigits!);
+  }
+
+  /// Looks up a customer by mobile_digits directly (independent of whatever
+  /// type filter is currently set) and opens its edit sheet once found.
+  Future<void> _autoOpenFor(String digits10) async {
+    final row = await findCustomerByPhoneDigits(digits10);
+    if (row != null && mounted && !_autoOpenHandled) {
+      _autoOpenHandled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _customerSheet(existing: row);
+      });
+    }
   }
 
   Future<void> _load() async {
@@ -1006,8 +1096,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
         _rows = List<Map<String, dynamic>>.from(data);
         _loading = false;
       });
+      await _checkFoundElsewhere();
     } catch (e) {
       setState(() => _loading = false);
+    }
+  }
+
+  /// If the current search is a full phone number and no local customer
+  /// matched it, checks whether it's an Acquisition Contact instead.
+  Future<void> _checkFoundElsewhere() async {
+    final digits = normalizedPhoneSearchTerm(_query.trim());
+    if (_visible.isEmpty && digits.length == 10) {
+      final found = await findAcquisitionContactByPhoneDigits(digits);
+      if (mounted) setState(() => _foundElsewhereAcquisition = found);
+    } else if (mounted) {
+      setState(() => _foundElsewhereAcquisition = null);
     }
   }
 
@@ -1017,7 +1120,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
       if (_query.isEmpty) return true;
       final q = _query.toLowerCase();
       final mobileQ = normalizedPhoneSearchTerm(_query);
-      return (c['full_name'] ?? '').toString().toLowerCase().contains(q) || (c['mobile'] ?? '').toString().contains(mobileQ) || (c['locality'] ?? '').toString().toLowerCase().contains(q);
+      // mobile_digits (DB-generated, digits-only, last-10) instead of the raw
+      // `mobile` column — see the AcquisitionScreen phone_digits note above.
+      return (c['full_name'] ?? '').toString().toLowerCase().contains(q) || (c['mobile_digits'] ?? '').toString().contains(mobileQ) || (c['locality'] ?? '').toString().toLowerCase().contains(q);
     }).toList();
   }
 
@@ -1131,10 +1236,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
               onRefresh: _load,
               child: Column(
                 children: [
-                  AppSearchField(hint: 'Search name, mobile or locality', onChanged: (v) => setState(() => _query = v)),
+                  AppSearchField(hint: 'Search name, mobile or locality', onChanged: (v) {
+                    setState(() => _query = v);
+                    _checkFoundElsewhere();
+                  }),
                   const SizedBox(height: 8),
                   FilterChipsRow(options: const ['All', 'Owner', 'Tenant', 'Both'], selected: _typeFilter, onSelected: (v) => setState(() => _typeFilter = v)),
                   const SizedBox(height: 8),
+                  if (_foundElsewhereAcquisition != null)
+                    FoundElsewhereBanner(
+                      label: 'Ye number already Acquisition Contacts mein hai: ${_foundElsewhereAcquisition!['owner_name'] ?? 'No name'} (${_foundElsewhereAcquisition!['acquisition_status'] ?? ''}) — Dekhein',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => AcquisitionScreen(autoOpenPhoneDigits: _foundElsewhereAcquisition!['phone_digits']?.toString())),
+                      ),
+                    ),
                   Expanded(
                     child: visible.isEmpty
                         ? const _EmptyState(icon: Icons.people_outline, text: 'No customers match. Tap + to add one.')
@@ -1196,7 +1312,11 @@ class AcquisitionScreen extends StatefulWidget {
   /// 'today' = messaged today, 'all' = ever messaged. Used by the
   /// Dashboard's "Messaged Today" / "Total Messaged" tiles.
   final String? initialMessagedFilter;
-  const AcquisitionScreen({super.key, this.initialStatusFilter, this.initialMessagedFilter});
+  /// Opens the list and immediately shows this contact's detail sheet, once
+  /// it's loaded — used when a phone number was searched elsewhere (e.g. in
+  /// Customers) and found to actually be an acquisition contact instead.
+  final String? autoOpenPhoneDigits;
+  const AcquisitionScreen({super.key, this.initialStatusFilter, this.initialMessagedFilter, this.autoOpenPhoneDigits});
   @override
   State<AcquisitionScreen> createState() => _AcquisitionScreenState();
 }
@@ -1230,6 +1350,11 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   /// this map just uses the built-in default wording.
   Map<String, String> _templates = {};
 
+  /// Set after a phone-like search here comes back empty but that number
+  /// exists as a Customer — tap to open it, rather than it being a dead end.
+  Map<String, dynamic>? _foundElsewhereCustomer;
+  bool _autoOpenHandled = false;
+
   @override
   void initState() {
     super.initState();
@@ -1238,6 +1363,20 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
     _load();
     _loadLocalities();
     _loadOutreachLanguage();
+    if (widget.autoOpenPhoneDigits != null) _autoOpenFor(widget.autoOpenPhoneDigits!);
+  }
+
+  /// Looks up a contact by phone_digits directly (independent of whatever
+  /// status/locality filter is currently set) and opens its detail sheet
+  /// once found — used by [autoOpenPhoneDigits].
+  Future<void> _autoOpenFor(String digits10) async {
+    final row = await findAcquisitionContactByPhoneDigits(digits10);
+    if (row != null && mounted && !_autoOpenHandled) {
+      _autoOpenHandled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openDetail(row);
+      });
+    }
   }
 
   Future<void> _loadOutreachLanguage() async {
@@ -1356,7 +1495,12 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
         // version of the query instead; every other field still searches
         // on the raw text as typed.
         final phoneLike = '%${normalizedPhoneSearchTerm(q)}%';
-        builder = builder.or('owner_name.ilike.$like,phone.ilike.$phoneLike,locality.ilike.$like,property_description.ilike.$like,society_name.ilike.$like,road.ilike.$like,pincode.ilike.$like');
+        // Match on phone_digits (a DB-generated, digits-only, last-10 column)
+        // instead of the raw `phone` text — phone is saved exactly as typed/
+        // pasted ("+91 86000 01369", with spaces and the country code), so a
+        // substring match against the raw column misses a normalized search
+        // term whenever the stored number isn't a plain 10-digit string.
+        builder = builder.or('owner_name.ilike.$like,phone_digits.ilike.$phoneLike,locality.ilike.$like,property_description.ilike.$like,society_name.ilike.$like,road.ilike.$like,pincode.ilike.$like');
       }
       final countBuilder = countFilter.count(CountOption.exact);
       final data = await builder.order('created_at', ascending: false).limit(_pageLimit);
@@ -1365,7 +1509,19 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
         _rows = List<Map<String, dynamic>>.from(data);
         if (countRes != null) _totalCount = countRes.count;
         _loading = false;
+        _foundElsewhereCustomer = null; // cleared on every reload; re-checked below if it still applies
       });
+      // A full phone number that matched nothing here might still be a
+      // saved Customer (e.g. already converted, or added straight as a
+      // customer rather than through acquisition import) — check so the
+      // search isn't a dead end just because it's on the other list.
+      final digits = normalizedPhoneSearchTerm(q);
+      if (_rows.isEmpty && digits.length == 10) {
+        final found = await findCustomerByPhoneDigits(digits);
+        if (mounted && _query.trim() == q) {
+          setState(() => _foundElsewhereCustomer = found);
+        }
+      }
     } catch (e) {
       setState(() => _loading = false);
       if (mounted) _showError(context, e);
@@ -1449,7 +1605,12 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
       return;
     }
     try {
-      final existing = await crm.from('customers').select('id').eq('mobile', phone).maybeSingle();
+      // Match on the normalized digits, not the raw `phone` text — the raw
+      // value here can be "+91 86000 01369" while an existing customer's
+      // mobile is "8600001369" (or vice versa). An exact-string `.eq` on the
+      // raw column would miss that match and silently create a duplicate
+      // customer for someone already on file.
+      final existing = await crm.from('customers').select('id').eq('mobile_digits', normalizedPhoneSearchTerm(phone)).maybeSingle();
       String customerId;
       if (existing != null) {
         customerId = existing['id'].toString();
@@ -1697,6 +1858,14 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                       ),
                     ),
                   ),
+                  if (_foundElsewhereCustomer != null)
+                    FoundElsewhereBanner(
+                      label: 'Ye number already Customers mein hai: ${_foundElsewhereCustomer!['full_name'] ?? 'No name'} (${_foundElsewhereCustomer!['customer_type'] ?? ''}) — Dekhein',
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => CustomersScreen(autoOpenMobileDigits: _foundElsewhereCustomer!['mobile_digits']?.toString())),
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Expanded(
                     child: _rows.isEmpty
@@ -2206,7 +2375,17 @@ class _LeadsScreenState extends State<LeadsScreen> {
       if (_statusFilter != 'All' && (l['status']?.toString() ?? '') != _statusFilter) return false;
       if (_query.isEmpty) return true;
       final q = _query.toLowerCase();
-      return (l['source'] ?? '').toString().toLowerCase().contains(q) || (l['remarks'] ?? '').toString().toLowerCase().contains(q) || (l['lead_type'] ?? '').toString().toLowerCase().contains(q);
+      final mobileQ = normalizedPhoneSearchTerm(_query);
+      // A lead's own phone lives on its linked customer (joined in as
+      // `customer` below), not on the lead row itself — searching only
+      // source/remarks/lead_type meant typing a number here never found a
+      // lead at all, even when that number's customer was linked to one.
+      final customer = l['customer'] as Map<String, dynamic>?;
+      return (l['source'] ?? '').toString().toLowerCase().contains(q) ||
+          (l['remarks'] ?? '').toString().toLowerCase().contains(q) ||
+          (l['lead_type'] ?? '').toString().toLowerCase().contains(q) ||
+          (customer?['full_name'] ?? '').toString().toLowerCase().contains(q) ||
+          (customer?['mobile_digits'] ?? '').toString().contains(mobileQ);
     }).toList();
   }
 
@@ -2216,7 +2395,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
       // Embeds the linked customer's name/mobile (read-only join, no schema
       // change) so the WhatsApp button has a number to use when a lead is
       // linked to a customer record.
-      final data = await crm.from('leads').select('*, customer:customer_id(full_name, mobile)').order('created_at', ascending: false).limit(300);
+      final data = await crm.from('leads').select('*, customer:customer_id(full_name, mobile, mobile_digits)').order('created_at', ascending: false).limit(300);
       setState(() {
         _rows = List<Map<String, dynamic>>.from(data);
         _loading = false;
@@ -2809,7 +2988,7 @@ Future<Map<String, dynamic>?> _pickCustomerSheet(BuildContext context, {required
               final trimmed = q.trim();
               final like = '%$trimmed%';
               final mobileLike = '%${normalizedPhoneSearchTerm(trimmed)}%';
-              builder = builder.or('full_name.ilike.$like,mobile.ilike.$mobileLike');
+              builder = builder.or('full_name.ilike.$like,mobile_digits.ilike.$mobileLike');
             }
             final data = await builder.order('full_name').limit(30);
             setSheet(() {
@@ -2901,19 +3080,23 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
   List<Map<String, dynamic>> get _visible {
     if (_query.isEmpty) return _rows;
     final q = _query.toLowerCase();
+    final mobileQ = normalizedPhoneSearchTerm(_query);
     return _rows.where((p) {
       final owner = p['owner'] as Map<String, dynamic>?;
       return (p['locality']?.toString().toLowerCase().contains(q) ?? false) ||
           (p['full_address']?.toString().toLowerCase().contains(q) ?? false) ||
           (p['society_name']?.toString().toLowerCase().contains(q) ?? false) ||
-          (owner?['full_name']?.toString().toLowerCase().contains(q) ?? false);
+          (owner?['full_name']?.toString().toLowerCase().contains(q) ?? false) ||
+          // Lets the owner's mobile number find their property too — wasn't
+          // searchable here at all before, only name/address/society/locality.
+          (owner?['mobile_digits']?.toString().contains(mobileQ) ?? false);
     }).toList();
   }
 
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final data = await crm.from('properties').select('*, owner:owner_id(full_name, mobile)').order('created_at', ascending: false).limit(300);
+      final data = await crm.from('properties').select('*, owner:owner_id(full_name, mobile, mobile_digits)').order('created_at', ascending: false).limit(300);
       setState(() {
         _rows = List<Map<String, dynamic>>.from(data);
         _loading = false;
