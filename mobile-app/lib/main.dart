@@ -422,24 +422,25 @@ class QuickActionButton extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const QuickActionButton({super.key, required this.icon, required this.label, required this.onTap});
+  final Color color;
+  const QuickActionButton({super.key, required this.icon, required this.label, required this.onTap, this.color = brandBlue});
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: SizedBox(
-        width: 76,
+        width: 72,
         child: Column(
           children: [
             Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(color: brandBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(16)),
-              child: Icon(icon, color: brandBlue, size: 24),
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(28)),
+              child: Icon(icon, color: color, size: 24),
             ),
             const SizedBox(height: 6),
-            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11, color: textDark, fontWeight: FontWeight.w600)),
+            Text(label, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 11, color: textDark, fontWeight: FontWeight.w600)),
           ],
         ),
       ),
@@ -471,6 +472,12 @@ class ListRowCard extends StatelessWidget {
   final String? subtitle;
   final Widget? trailingTop;
   final Widget? trailingBottom;
+  /// Optional full-width strip below the main row, separated by a divider
+  /// — used for the Call/WhatsApp/SMS quick-action row (ContactQuickActions)
+  /// so a number can be reached in one tap straight from the list, without
+  /// opening the record first. Null (the default) renders exactly as
+  /// before, so this is backward-compatible with every existing call site.
+  final Widget? footer;
   final VoidCallback? onTap;
   const ListRowCard({
     super.key,
@@ -479,6 +486,7 @@ class ListRowCard extends StatelessWidget {
     this.subtitle,
     this.trailingTop,
     this.trailingBottom,
+    this.footer,
     this.onTap,
   });
   @override
@@ -494,39 +502,140 @@ class ListRowCard extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                leading,
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
-                      if (subtitle != null && subtitle!.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: textMuted, fontSize: 12.5)),
-                      ],
-                    ],
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    leading,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                          if (subtitle != null && subtitle!.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: textMuted, fontSize: 12.5)),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (trailingTop != null || trailingBottom != null)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (trailingTop != null) trailingTop!,
+                          if (trailingBottom != null) ...[const SizedBox(height: 4), trailingBottom!],
+                        ],
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                if (trailingTop != null || trailingBottom != null)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (trailingTop != null) trailingTop!,
-                      if (trailingBottom != null) ...[const SizedBox(height: 4), trailingBottom!],
-                    ],
-                  ),
+                if (footer != null) ...[
+                  const SizedBox(height: 10),
+                  const Divider(height: 1, color: cardBorder),
+                  const SizedBox(height: 10),
+                  footer!,
+                ],
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// One Call / WhatsApp / SMS button, used only inside [ContactQuickActions].
+class _QuickActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback? onPressed;
+  const _QuickActionButton({required this.icon, required this.label, required this.color, this.onPressed});
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: enabled ? color : textMuted,
+        side: BorderSide(color: enabled ? color.withOpacity(0.35) : cardBorder),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 16),
+      label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+    );
+  }
+}
+
+/// Call / WhatsApp / SMS quick actions for one phone number, shown as a
+/// [ListRowCard] footer so a number can be reached in a single tap
+/// straight from a list — without first opening the record. WhatsApp
+/// reuses the same business-app-targeting logic as [WhatsAppActionButton]
+/// elsewhere in the app (see whatsapp_helper.dart); SMS opens the phone's
+/// own Messages app with the same text pre-filled, since this app never
+/// sends a message itself — only opens the other app with it ready to send.
+class ContactQuickActions extends StatelessWidget {
+  final String? phone;
+  final String? whatsappMessage;
+  const ContactQuickActions({super.key, this.phone, this.whatsappMessage});
+  @override
+  Widget build(BuildContext context) {
+    final cleanPhone = phone?.trim();
+    final hasPhone = cleanPhone != null && cleanPhone.isNotEmpty;
+    return Row(
+      children: [
+        Expanded(
+          child: _QuickActionButton(
+            icon: Icons.call_outlined,
+            label: 'Call',
+            color: brandBlue,
+            onPressed: hasPhone ? () => launchUrl(Uri.parse('tel:$cleanPhone')) : null,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _QuickActionButton(
+            icon: Icons.chat_bubble_outline,
+            label: 'WhatsApp',
+            color: successGreen,
+            onPressed: !hasPhone
+                ? null
+                : () async {
+                    final result = await openWhatsAppChat(recipientPhone: cleanPhone, message: whatsappMessage);
+                    if (!context.mounted) return;
+                    final text = switch (result) {
+                      WhatsAppOpenResult.openedBusinessApp => 'Opened in WhatsApp Business. Nothing is sent until you tap Send there.',
+                      WhatsAppOpenResult.openedGeneric => 'Opened WhatsApp — if asked, choose your Business account. Nothing is sent until you tap Send there.',
+                      WhatsAppOpenResult.failed => 'Could not open WhatsApp. Is it installed?',
+                      WhatsAppOpenResult.invalidNumber => 'This phone number looks invalid.',
+                    };
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+                  },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _QuickActionButton(
+            icon: Icons.sms_outlined,
+            label: 'SMS',
+            color: textMuted,
+            onPressed: !hasPhone
+                ? null
+                : () {
+                    final body = (whatsappMessage?.isEmpty ?? true) ? '' : '?body=${Uri.encodeComponent(whatsappMessage!)}';
+                    launchUrl(Uri.parse('sms:$cleanPhone$body'));
+                  },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -765,6 +874,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   Map<String, int> _counts = {};
   Map<String, double> _money = {};
+  List<Map<String, dynamic>> _recentActivity = [];
   bool _loading = true;
   AppUpdateInfo? _updateInfo;
 
@@ -801,6 +911,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       final paymentsRows = await crm.from('payments').select('amount, payment_status, payment_date');
       final expensesRows = await crm.from('expenses').select('amount, expense_date');
+      final activityRows = await crm.from('activity_logs').select('entity_type, action, description, created_at').order('created_at', ascending: false).limit(5);
 
       double received = 0, pending = 0, totalExpenses = 0, monthReceived = 0, monthExpenses = 0;
       for (final r in List<Map<String, dynamic>>.from(paymentsRows)) {
@@ -837,12 +948,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
           'Total Expenses': totalExpenses,
           'Profit This Month': monthReceived - monthExpenses,
         };
+        _recentActivity = List<Map<String, dynamic>>.from(activityRows);
         _loading = false;
       });
     } catch (e) {
       setState(() => _loading = false);
     }
   }
+
+  // Overview section shows exactly these 8 (in this order); Active
+  // Agreements / Expiring in 30 Days moved into "Agreements Overview" below,
+  // per the approved design's section split.
+  static const _overviewKeys = [
+    'New Acquisition Contacts',
+    'Messaged Today',
+    'Total Messaged',
+    'New Leads',
+    'Follow-ups Today',
+    'Overdue Tasks',
+    'Customers',
+    'Total Agreements',
+  ];
+
+  static const _overviewColors = {
+    'New Acquisition Contacts': brandBlue,
+    'Messaged Today': Color(0xFF0EA5A4),
+    'Total Messaged': Color(0xFF0284C7),
+    'New Leads': Color(0xFFD97706),
+    'Follow-ups Today': Color(0xFF7C3AED),
+    'Overdue Tasks': dangerRed,
+    'Customers': successGreen,
+    'Total Agreements': Color(0xFFDB2777),
+  };
 
   static const _icons = {
     'New Acquisition Contacts': Icons.contacts_outlined,
@@ -860,87 +997,273 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: topBar('Dashboard'),
+      backgroundColor: bgLight,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                padding: EdgeInsets.zero,
                 children: [
-                  if (_updateInfo != null) UpdateBanner(info: _updateInfo!, onDismiss: () => setState(() => _updateInfo = null)),
-                  Text('Live snapshot of your business, right now.', style: const TextStyle(color: textMuted, fontSize: 13)),
-                  const SizedBox(height: 16),
-                  const Text('Quick actions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
+                  _buildHeader(context),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        QuickActionButton(icon: Icons.person_add_alt_1, label: 'Customer', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen()))),
-                        const SizedBox(width: 6),
-                        QuickActionButton(icon: Icons.add_call, label: 'Lead', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen()))),
-                        const SizedBox(width: 6),
-                        QuickActionButton(icon: Icons.note_add_outlined, label: 'Agreement', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
-                        const SizedBox(width: 6),
-                        QuickActionButton(icon: Icons.playlist_add_check, label: 'Task', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
-                        const SizedBox(width: 6),
-                        QuickActionButton(icon: Icons.contacts_outlined, label: 'Acquisition', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
-                        const SizedBox(width: 6),
-                        QuickActionButton(icon: Icons.calculate_outlined, label: 'Fee Calc', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen()))),
+                        if (_updateInfo != null) ...[
+                          UpdateBanner(info: _updateInfo!, onDismiss: () => setState(() => _updateInfo = null)),
+                          const SizedBox(height: 16),
+                        ],
+                        const Text('Quick Actions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            QuickActionButton(icon: Icons.person_add_alt_1, label: 'Customer', color: brandBlue, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen()))),
+                            QuickActionButton(icon: Icons.add_call, label: 'Lead', color: warningAmber, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen()))),
+                            QuickActionButton(icon: Icons.note_add_outlined, label: 'Agreement', color: const Color(0xFF8B5CF6), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
+                            QuickActionButton(icon: Icons.playlist_add_check, label: 'Task', color: successGreen, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
+                            QuickActionButton(icon: Icons.contacts_outlined, label: 'Acquisition', color: const Color(0xFFDB2777), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        const Text('Overview', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                        const SizedBox(height: 10),
+                        GridView.count(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 1.35,
+                          children: _overviewKeys
+                              .map((k) => _StatCard(
+                                    label: k,
+                                    value: '${_counts[k] ?? 0}',
+                                    icon: _icons[k] ?? Icons.insights,
+                                    color: _overviewColors[k] ?? brandBlue,
+                                    pastel: true,
+                                    onTap: () => _openOverviewCard(context, k),
+                                  ))
+                              .toList(),
+                        ),
+                        const SizedBox(height: 22),
+                        const Text('Agreements Overview', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                        const SizedBox(height: 10),
+                        GridView.count(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 1.35,
+                          children: [
+                            _StatCard(
+                              label: 'Active Agreements',
+                              value: '${_counts['Active Agreements'] ?? 0}',
+                              icon: Icons.task_alt_outlined,
+                              color: brandBlue,
+                              pastel: true,
+                              onTap: () => _openOverviewCard(context, 'Active Agreements'),
+                            ),
+                            _StatCard(
+                              label: 'Expiring in 30 Days',
+                              value: '${_counts['Expiring in 30 Days'] ?? 0}',
+                              icon: Icons.hourglass_bottom,
+                              color: warningAmber,
+                              pastel: true,
+                              onTap: () => _openOverviewCard(context, 'Expiring in 30 Days'),
+                            ),
+                            _StatCard(
+                              label: 'Payments Received',
+                              value: currency.format(_money['Payments Received'] ?? 0),
+                              icon: Icons.account_balance_wallet_outlined,
+                              color: successGreen,
+                              pastel: true,
+                              onTap: () => _openOverviewCard(context, 'Payments Received'),
+                            ),
+                            _StatCard(
+                              label: 'Pending Payments',
+                              value: currency.format(_money['Pending Payments'] ?? 0),
+                              icon: Icons.pending_actions_outlined,
+                              color: const Color(0xFF8B5CF6),
+                              pastel: true,
+                              onTap: () => _openOverviewCard(context, 'Pending Payments'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        const Text('Money', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                        const SizedBox(height: 10),
+                        GridView.count(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 1.5,
+                          children: [
+                            _StatCard(
+                              label: 'Total Expenses',
+                              value: currency.format(_money['Total Expenses'] ?? 0),
+                              icon: Icons.receipt_long_outlined,
+                              color: dangerRed,
+                              pastel: true,
+                              onTap: () => _openOverviewCard(context, 'Total Expenses'),
+                            ),
+                            _StatCard(
+                              label: 'Profit This Month',
+                              value: currency.format(_money['Profit This Month'] ?? 0),
+                              icon: Icons.trending_up,
+                              color: (_money['Profit This Month'] ?? 0) < 0 ? dangerRed : successGreen,
+                              pastel: true,
+                              onTap: null,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        const Text('Recent Activity', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
+                        const SizedBox(height: 10),
+                        _buildRecentActivity(),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 22),
-                  const Text('Overview', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
-                  const SizedBox(height: 10),
-                  GridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 1.35,
-                    children: _counts.entries
-                        .map((e) => _StatCard(
-                              label: e.key,
-                              value: '${e.value}',
-                              icon: _icons[e.key] ?? Icons.insights,
-                              color: e.key == 'Overdue Tasks' || e.key == 'Expiring in 30 Days' ? warningAmber : brandBlue,
-                              onTap: () => _openOverviewCard(context, e.key),
-                            ))
-                        .toList(),
-                  ),
-                  const SizedBox(height: 22),
-                  const Text('Money', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
-                  const SizedBox(height: 10),
-                  GridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 1.5,
-                    children: _money.entries.map((e) {
-                      final isNegative = e.key == 'Pending Payments' || (e.key == 'Profit This Month' && e.value < 0);
-                      final icon = switch (e.key) {
-                        'Payments Received' => Icons.account_balance_wallet_outlined,
-                        'Pending Payments' => Icons.pending_actions_outlined,
-                        'Total Expenses' => Icons.receipt_long_outlined,
-                        _ => Icons.trending_up,
-                      };
-                      return _StatCard(
-                        label: e.key,
-                        value: currency.format(e.value),
-                        icon: icon,
-                        color: isNegative ? dangerRed : successGreen,
-                        onTap: e.key == 'Profit This Month' ? null : () => _openOverviewCard(context, e.key),
-                      );
-                    }).toList(),
                   ),
                 ],
               ),
             ),
+    );
+  }
+
+  /// Scenic Pune-fort header: hamburger/title/bell/profile row, time-based
+  /// greeting, and today's date + Pune location badge. All three icon taps
+  /// open the existing More screen (account/settings/logout already live
+  /// there) rather than adding a non-functional button.
+  Widget _buildHeader(BuildContext context) {
+    final hour = DateTime.now().hour;
+    final greeting = hour < 12 ? 'Good Morning' : (hour < 17 ? 'Good Afternoon' : 'Good Evening');
+    final dateStr = DateFormat('EEE, d MMM yyyy').format(DateTime.now());
+    void openMore() => Navigator.push(context, MaterialPageRoute(builder: (_) => const MoreScreen()));
+
+    Widget pill(IconData icon, String text) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(color: Colors.white.withOpacity(0.22), borderRadius: BorderRadius.circular(20)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: Colors.white, size: 13),
+              const SizedBox(width: 4),
+              Text(text, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        );
+
+    return SizedBox(
+      height: 216,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset('assets/images/dashboard_banner.jpg', fit: BoxFit.cover),
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [brandBlueDark.withOpacity(0.60), brandBlue.withOpacity(0.30), Colors.black.withOpacity(0.55)],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    InkWell(borderRadius: BorderRadius.circular(20), onTap: openMore, child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.menu, color: Colors.white, size: 23))),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.22), borderRadius: BorderRadius.circular(9)),
+                      child: const Icon(Icons.home_work_rounded, color: Colors.white, size: 16),
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('RENTO CRM', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16.5, height: 1.1), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text('Rent Agreement Service • Pune', style: TextStyle(color: Colors.white70, fontSize: 10), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ],
+                      ),
+                    ),
+                    InkWell(borderRadius: BorderRadius.circular(20), onTap: openMore, child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.notifications_outlined, color: Colors.white, size: 21))),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: openMore,
+                      child: const CircleAvatar(radius: 14, backgroundColor: Color(0x40FFFFFF), child: Icon(Icons.person, color: Colors.white, size: 16)),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Text('$greeting 👋', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20)),
+                const SizedBox(height: 2),
+                const Text('Live snapshot of your business, right now.', style: TextStyle(color: Colors.white70, fontSize: 11.5)),
+                const SizedBox(height: 10),
+                Row(children: [pill(Icons.calendar_today, dateStr), const SizedBox(width: 8), pill(Icons.location_on, 'Pune')]),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRecentActivity() {
+    if (_recentActivity.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+        child: const Text('No recent activity yet.', style: TextStyle(color: textMuted, fontSize: 13)),
+      );
+    }
+    IconData iconFor(String entityType) => switch (entityType) {
+          'agreement' => Icons.description_outlined,
+          'payment' => Icons.payments_outlined,
+          'customer' => Icons.person_outline,
+          'lead' => Icons.campaign_outlined,
+          'task' => Icons.task_alt_outlined,
+          'document' => Icons.folder_outlined,
+          _ => Icons.circle_notifications_outlined,
+        };
+    return Container(
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+      child: Column(
+        children: _recentActivity.map((row) {
+          final isLast = row == _recentActivity.last;
+          final ts = DateTime.tryParse(row['created_at']?.toString() ?? '');
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: isLast ? null : const BoxDecoration(border: Border(bottom: BorderSide(color: cardBorder))),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(color: brandBlue.withOpacity(0.1), borderRadius: BorderRadius.circular(9)),
+                  child: Icon(iconFor(row['entity_type']?.toString() ?? ''), color: brandBlue, size: 16),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(row['description']?.toString() ?? row['action']?.toString() ?? '', style: const TextStyle(fontSize: 12.5, color: textDark, fontWeight: FontWeight.w600), maxLines: 2),
+                ),
+                if (ts != null) Text(DateFormat('d MMM, h:mm a').format(ts), style: const TextStyle(fontSize: 10.5, color: textMuted)),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
     );
   }
 
@@ -1002,17 +1325,23 @@ class _StatCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final VoidCallback? onTap;
-  const _StatCard({required this.label, required this.value, required this.icon, this.color = brandBlue, this.onTap});
+  final bool pastel;
+  const _StatCard({required this.label, required this.value, required this.icon, this.color = brandBlue, this.onTap, this.pastel = false});
   @override
   Widget build(BuildContext context) {
+    final bg = pastel ? Color.alphaBlend(color.withOpacity(0.13), Colors.white) : Colors.white;
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
+      color: bg,
+      borderRadius: BorderRadius.circular(18),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         child: Container(
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: pastel ? color.withOpacity(0.18) : cardBorder),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.035), blurRadius: 8, offset: const Offset(0, 3))],
+          ),
           padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1023,10 +1352,10 @@ class _StatCard extends StatelessWidget {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(color: color.withOpacity(pastel ? 0.22 : 0.1), borderRadius: BorderRadius.circular(10)),
                     child: Icon(icon, color: color, size: 18),
                   ),
-                  if (onTap != null) const Icon(Icons.chevron_right, color: textMuted, size: 18),
+                  if (onTap != null) Icon(Icons.chevron_right, color: textMuted.withOpacity(0.7), size: 18),
                 ],
               ),
               const Spacer(),
@@ -1217,6 +1546,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Future<void> _deleteCustomer(Map<String, dynamic> c) async {
     if (!await confirmDelete(context, 'customer')) return;
     try {
+      // If this customer was created via "Convert to Lead" from an
+      // Acquisition Contact, that contact still points back here
+      // (converted_customer_id) — deleting the customer straight away hits
+      // a foreign-key violation. Unlink it first (the contact itself stays,
+      // it just stops pointing at a customer that's about to be gone).
+      await crm.from('acquisition_contacts').update({'converted_customer_id': null}).eq('converted_customer_id', c['id']);
       await crm.from('customers').delete().eq('id', c['id']);
       _load();
     } catch (e) {
@@ -1268,13 +1603,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                   (c['customer_type']?.toString() ?? '').isEmpty ? '-' : c['customer_type'].toString()[0].toUpperCase() + c['customer_type'].toString().substring(1),
                                   color: brandBlue,
                                 ),
-                                trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  WhatsAppActionButton(
-                                    phone: c['mobile']?.toString(),
-                                    message: 'Hi ${c['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
-                                  ),
-                                  RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
-                                ]),
+                                trailingBottom: RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
+                                footer: ContactQuickActions(
+                                  phone: c['mobile']?.toString(),
+                                  whatsappMessage: 'Hi ${c['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
+                                ),
                               );
                             },
                           ),
@@ -1918,6 +2251,29 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                         // auto-update this once if the network call fails.
                                       }
                                     },
+                                  ),
+                                ]),
+                                // Call/SMS only here — WhatsApp already has its own
+                                // button above (trailingBottom), which also stamps
+                                // Campaign Sent/last_contact_at; a second WhatsApp
+                                // button here wouldn't do that and would be confusing.
+                                footer: Row(children: [
+                                  Expanded(
+                                    child: _QuickActionButton(
+                                      icon: Icons.call_outlined,
+                                      label: 'Call',
+                                      color: brandBlue,
+                                      onPressed: (row['phone']?.toString().trim().isNotEmpty ?? false) ? () => launchUrl(Uri.parse('tel:${row['phone'].toString().trim()}')) : null,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: _QuickActionButton(
+                                      icon: Icons.sms_outlined,
+                                      label: 'SMS',
+                                      color: textMuted,
+                                      onPressed: (row['phone']?.toString().trim().isNotEmpty ?? false) ? () => launchUrl(Uri.parse('sms:${row['phone'].toString().trim()}')) : null,
+                                    ),
                                   ),
                                 ]),
                               );
@@ -2590,14 +2946,11 @@ class _LeadsScreenState extends State<LeadsScreen> {
                                 subtitle: subtitleLine.isEmpty ? null : subtitleLine,
                                 onTap: () => _leadSheet(existing: l),
                                 trailingTop: GestureDetector(onTap: () => _changeStatus(l), child: StatusPill(l['status']?.toString() ?? '')),
-                                trailingBottom: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  WhatsAppActionButton(
-                                    phone: linkedCustomer?['mobile']?.toString(),
-                                    message: linkedCustomer == null ? null : 'Hi ${linkedCustomer['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
-                                    tooltip: linkedCustomer == null ? 'Link this lead to a customer to enable WhatsApp' : 'Message on WhatsApp',
-                                  ),
-                                  RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
-                                ]),
+                                trailingBottom: RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
+                                footer: ContactQuickActions(
+                                  phone: linkedCustomer?['mobile']?.toString(),
+                                  whatsappMessage: linkedCustomer == null ? null : 'Hi ${linkedCustomer['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
+                                ),
                               );
                             },
                           ),
@@ -2917,13 +3270,14 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     if (chip != null) ...[chip, const SizedBox(width: 6)],
-                                    WhatsAppActionButton(
-                                      phone: tenant?['mobile']?.toString(),
-                                      message: tenant == null ? null : 'Hi ${tenant['full_name'] ?? ''}, this is Doorstep Rent Agreement Service, regarding agreement ${a['agreement_number'] ?? ''}.',
-                                      tooltip: tenant == null ? 'No tenant linked to this agreement' : 'Message tenant on WhatsApp',
-                                    ),
                                     RecordMenu(onEdit: () => _agreementSheet(existing: a), onDelete: () => _deleteAgreement(a)),
                                   ],
+                                ),
+                                // Tenant is the primary day-to-day contact for an
+                                // agreement (renewal reminders, document requests).
+                                footer: ContactQuickActions(
+                                  phone: tenant?['mobile']?.toString(),
+                                  whatsappMessage: tenant == null ? null : 'Hi ${tenant['full_name'] ?? ''}, this is Doorstep Rent Agreement Service, regarding agreement ${a['agreement_number'] ?? ''}.',
                                 ),
                               );
                             },
@@ -3233,16 +3587,10 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
                                 title: p['locality']?.toString() ?? (p['full_address']?.toString() ?? 'Property'),
                                 subtitle: subtitleParts.isEmpty ? null : subtitleParts.join(' · '),
                                 onTap: () => _propertySheet(existing: p),
-                                trailingBottom: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    WhatsAppActionButton(
-                                      phone: owner?['mobile']?.toString(),
-                                      message: owner == null ? null : 'Hi ${owner['full_name'] ?? ''}, this is Doorstep Rent Agreement Service, regarding your property${p['locality'] != null ? ' in ${p['locality']}' : ''}.',
-                                      tooltip: owner == null ? 'No owner linked to this property' : 'Message owner on WhatsApp',
-                                    ),
-                                    RecordMenu(onEdit: () => _propertySheet(existing: p), onDelete: () => _deleteProperty(p)),
-                                  ],
+                                trailingBottom: RecordMenu(onEdit: () => _propertySheet(existing: p), onDelete: () => _deleteProperty(p)),
+                                footer: ContactQuickActions(
+                                  phone: owner?['mobile']?.toString(),
+                                  whatsappMessage: owner == null ? null : 'Hi ${owner['full_name'] ?? ''}, this is Doorstep Rent Agreement Service, regarding your property${p['locality'] != null ? ' in ${p['locality']}' : ''}.',
                                 ),
                               );
                             },
