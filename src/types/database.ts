@@ -61,6 +61,35 @@ export type AcquisitionStatus =
   | "Invalid Number"
   | "Do Not Contact";
 export type ConsentStatus = "unknown" | "opted_in" | "opted_out";
+export type LeadSourceCategory =
+  | "housing_society_app"
+  | "real_estate_portal"
+  | "local_directory"
+  | "coliving_operator"
+  | "classifieds"
+  | "other";
+export type LeadSourceStatus =
+  | "not_viable"
+  | "not_contacted"
+  | "needs_owner_action"
+  | "form_submitted"
+  | "email_sent"
+  | "active"
+  | "ongoing";
+
+export type LeadSourcePlatform = {
+  id: string;
+  platform_name: string;
+  category: LeadSourceCategory;
+  website: string | null;
+  contact_info: string | null;
+  partnership_model: string | null;
+  viability_notes: string | null;
+  status: LeadSourceStatus;
+  next_action: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
 export type Profile = {
   id: string;
@@ -322,6 +351,12 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      lead_source_platforms: {
+        Row: LeadSourcePlatform;
+        Insert: Partial<LeadSourcePlatform> & Pick<LeadSourcePlatform, "platform_name">;
+        Update: Partial<LeadSourcePlatform>;
+        Relationships: [];
       };
       agreements: {
         Row: Agreement;

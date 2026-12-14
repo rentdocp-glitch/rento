@@ -18,6 +18,7 @@ import {
   Settings,
   Menu,
   X,
+  Network,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/login/actions";
@@ -38,6 +39,7 @@ const NAV = [
     roles: ["super_admin", "manager", "accounts"] as StaffRole[],
   },
   { href: "/tasks", label: "Tasks", icon: ListChecks, roles: null },
+  { href: "/lead-sources", label: "Lead Sources", icon: Network, roles: null },
   {
     href: "/staff",
     label: "Staff",
