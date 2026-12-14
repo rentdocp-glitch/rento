@@ -1858,6 +1858,61 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   bool _submitting = false;
   static const _pageLimit = 150;
 
+  // Cloud-API WhatsApp template bulk-send (12/14 Dec 2026 request): lets the
+  // owner pick several contacts on this same filtered list (locality +
+  // status already narrow it down) and send the approved
+  // `flat_rented_check_mr` template to all of them in one tap, via the
+  // `whatsapp-send-template` Supabase Edge Function — the same one the web
+  // CRM's Acquisition page uses. Replies are tracked automatically by the
+  // `whatsapp-webhook` function (updates acquisition_status to Interested/
+  // etc. on its own) — nothing further to do here once sent. Only
+  // "sendable" contacts (Daily Data / New Data) show a checkbox, matching
+  // the web CRM's own SENDABLE_STATUSES rule.
+  static const _templateSendableStatuses = ['Daily Data', 'New Data'];
+  static const _maxTemplateBatch = 50; // mirrors the web CRM's own per-send cap
+  final Set<String> _selectedForTemplate = {};
+  bool _sendingTemplate = false;
+
+  void _toggleSelectedForTemplate(String id) {
+    setState(() {
+      if (_selectedForTemplate.contains(id)) {
+        _selectedForTemplate.remove(id);
+      } else {
+        _selectedForTemplate.add(id);
+      }
+    });
+  }
+
+  Future<void> _sendTemplateToSelected() async {
+    if (_selectedForTemplate.isEmpty || _sendingTemplate) return;
+    final ids = _selectedForTemplate.toList();
+    if (ids.length > _maxTemplateBatch) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Ek baar mein $_maxTemplateBatch se zyada contacts na bhejein — chhote batch mein bhejein.'),
+      ));
+      return;
+    }
+    setState(() => _sendingTemplate = true);
+    try {
+      final res = await crm.functions.invoke('whatsapp-send-template', body: {'contact_ids': ids});
+      final data = res.data;
+      final sent = (data is Map && data['sent'] is num) ? data['sent'] as num : 0;
+      final failed = (data is Map && data['failed'] is num) ? data['failed'] as num : 0;
+      final skipped = (data is Map && data['skipped'] is num) ? data['skipped'] as num : 0;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Template bhej diya: $sent sent, $failed failed, $skipped skipped.'),
+        ));
+        setState(() => _selectedForTemplate.clear());
+        _load();
+      }
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    } finally {
+      if (mounted) setState(() => _sendingTemplate = false);
+    }
+  }
+
   /// Which of the 3 first-touch templates (Marathi/Hindi/English) the
   /// owner currently has selected (11 Dec 2026 request) — shown as a
   /// toggle at the top of this screen, persisted in `rent_crm.settings`
@@ -2395,6 +2450,36 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                         MaterialPageRoute(builder: (_) => CustomersScreen(autoOpenMobileDigits: _foundElsewhereCustomer!['mobile_digits']?.toString())),
                       ),
                     ),
+                  if (_selectedForTemplate.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(color: brandBlue.withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${_selectedForTemplate.length} selected',
+                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: brandBlue),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _sendingTemplate ? null : () => setState(() => _selectedForTemplate.clear()),
+                              child: const Text('Clear'),
+                            ),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                              onPressed: _sendingTemplate ? null : _sendTemplateToSelected,
+                              icon: _sendingTemplate
+                                  ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                  : const Icon(Icons.send_rounded, size: 16),
+                              label: Text(_sendingTemplate ? 'Sending...' : 'Send Template'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Expanded(
                     child: _rows.isEmpty
@@ -2417,8 +2502,24 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                       : (row['phone']?.toString() ?? 'Contact');
                               final isCommercial = row['property_type']?.toString() == 'Commercial';
                               final sqftText = (row['sqft']?.toString() ?? '').isNotEmpty ? '${row['sqft']} sqft' : null;
+                              final rowId = row['id']?.toString();
+                              final isTemplateSendable = rowId != null &&
+                                  _templateSendableStatuses.contains(row['acquisition_status']?.toString()) &&
+                                  row['opted_out'] != true;
                               return ListRowCard(
-                                leading: InitialAvatar(text: displayName),
+                                leading: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (isTemplateSendable)
+                                      Checkbox(
+                                        visualDensity: VisualDensity.compact,
+                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        value: _selectedForTemplate.contains(rowId),
+                                        onChanged: (_) => _toggleSelectedForTemplate(rowId),
+                                      ),
+                                    InitialAvatar(text: displayName),
+                                  ],
+                                ),
                                 title: displayName,
                                 subtitle: [
                                   if (isCommercial) 'Commercial',
