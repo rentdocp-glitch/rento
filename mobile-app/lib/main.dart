@@ -1894,7 +1894,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
     }
     setState(() => _sendingTemplate = true);
     try {
-      final res = await crm.functions.invoke('whatsapp-send-template', body: {'contact_ids': ids});
+      final res = await supabase.functions.invoke('whatsapp-send-template', body: {'contact_ids': ids});
       final data = res.data;
       final sent = (data is Map && data['sent'] is num) ? data['sent'] as num : 0;
       final failed = (data is Map && data['failed'] is num) ? data['failed'] as num : 0;
