@@ -2360,7 +2360,13 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                       icon: Icons.sms_outlined,
                                       label: 'SMS',
                                       color: textMuted,
-                                      onPressed: (row['phone']?.toString().trim().isNotEmpty ?? false) ? () => launchUrl(Uri.parse('sms:${row['phone'].toString().trim()}')) : null,
+                                      onPressed: (row['phone']?.toString().trim().isNotEmpty ?? false)
+                                          ? () {
+                                              final smsText = acquisitionOutreachMessage(row, _outreachLang, _templates[_outreachLang.code]);
+                                              final body = smsText.isEmpty ? '' : '?body=${Uri.encodeComponent(smsText)}';
+                                              launchUrl(Uri.parse('sms:${row['phone'].toString().trim()}$body'));
+                                            }
+                                          : null,
                                     ),
                                   ),
                                 ]),
