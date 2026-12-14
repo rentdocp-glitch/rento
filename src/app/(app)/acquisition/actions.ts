@@ -1,0 +1,127 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { acquisitionContactSchema } from "@/lib/validation/acquisition";
+import { revalidatePath } from "next/cache";
+
+// One row as parsed from a pasted/uploaded sheet — all strings, same shape
+// as the Flutter app's bulk-import screen (_acqImportFields), in this exact
+// column order so a sheet built for one app works unchanged in the other:
+// owner_name, phone, property_type, society_name, flat_no, floor, road,
+// property_description, locality, pincode, bhk, sqft, price_text, remarks
+export interface BulkAcquisitionRow {
+  owner_name?: string;
+  phone: string;
+  property_type?: string;
+  society_name?: string;
+  flat_no?: string;
+  floor?: string;
+  road?: string;
+  property_description?: string;
+  locality?: string;
+  pincode?: string;
+  bhk?: string;
+  sqft?: string;
+  price_text?: string;
+  remarks?: string;
+}
+
+export interface BulkAcquisitionResult {
+  added: number;
+  skipped: number;
+  errors: string[];
+}
+
+export async function bulkCreateAcquisitionContactsAction(
+  rows: BulkAcquisitionRow[]
+): Promise<BulkAcquisitionResult> {
+  const result: BulkAcquisitionResult = { added: 0, skipped: 0, errors: [] };
+
+  if (!rows || rows.length === 0) {
+    return { added: 0, skipped: 0, errors: ["Koi row nahi mili. Pehle data paste ya upload karein."] };
+  }
+  if (rows.length > 500) {
+    return {
+      added: 0,
+      skipped: 0,
+      errors: ["Ek baar mein 500 se zyada contacts upload na karein. List ko chhote parts mein baantein."],
+    };
+  }
+
+  const supabase = await createClient();
+
+  // Dedupe against the whole table once up front (cheap: phone column is
+  // indexed) rather than one query per row.
+  const { data: existingRows, error: existingErr } = await supabase
+    .from("acquisition_contacts")
+    .select("phone");
+  if (existingErr) {
+    return { added: 0, skipped: 0, errors: ["Existing data check fail hua: " + existingErr.message] };
+  }
+  const existingPhones = new Set((existingRows || []).map((r) => (r.phone || "").replace(/\D/g, "").slice(-10)));
+  const seenInBatch = new Set<string>();
+
+  const toInsert: BulkAcquisitionRow[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const rowNum = i + 1;
+    const parsed = acquisitionContactSchema.safeParse(rows[i]);
+    if (!parsed.success) {
+      result.skipped++;
+      result.errors.push(`Row ${rowNum}: ${parsed.error.issues[0]?.message || "data galat hai"}`);
+      continue;
+    }
+    const phone10 = parsed.data.phone;
+    if (existingPhones.has(phone10) || seenInBatch.has(phone10)) {
+      result.skipped++;
+      result.errors.push(`Row ${rowNum} (${phone10}): pehle se maujood hai (duplicate)`);
+      continue;
+    }
+    seenInBatch.add(phone10);
+    toInsert.push({ ...rows[i], phone: phone10 });
+  }
+
+  if (toInsert.length === 0) {
+    result.errors.unshift("Koi nayi valid row nahi mili — sab duplicate ya invalid hain.");
+    return result;
+  }
+
+  const batchLabel = `web-upload-${new Date().toISOString().slice(0, 10)}`;
+  const payload = toInsert.map((r) => ({
+    owner_name: r.owner_name?.trim() || null,
+    phone: r.phone,
+    property_type: r.property_type?.trim() || "Residential",
+    society_name: r.society_name?.trim() || null,
+    flat_no: r.flat_no?.trim() || null,
+    floor: r.floor?.trim() || null,
+    road: r.road?.trim() || null,
+    property_description: r.property_description?.trim() || null,
+    locality: r.locality?.trim() || null,
+    pincode: r.pincode?.trim() || null,
+    bhk: r.bhk?.trim() || null,
+    sqft: r.sqft?.trim() || null,
+    price_text: r.price_text?.trim() || null,
+    remarks: r.remarks?.trim() || null,
+    import_batch: batchLabel,
+    import_source: "web_bulk_upload",
+    // Starts as 'Daily Data' (not 'New Data') — matches the mobile app's
+    // 5-day Daily Data -> New Data auto-promotion, so a web-uploaded
+    // contact behaves identically to one uploaded from the phone.
+    acquisition_status: "Daily Data" as const,
+    consent_status: "unknown" as const,
+  }));
+
+  const { error: insertErr, count } = await supabase
+    .from("acquisition_contacts")
+    .insert(payload, { count: "exact" });
+
+  if (insertErr) {
+    result.errors.push("Insert fail hua: " + insertErr.message);
+    return result;
+  }
+
+  result.added = count ?? toInsert.length;
+
+  revalidatePath("/acquisition");
+  revalidatePath("/dashboard");
+  return result;
+}
