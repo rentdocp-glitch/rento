@@ -2078,7 +2078,14 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(row['owner_name']?.toString().trim().isNotEmpty == true ? row['owner_name'].toString() : 'No name on record', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text(
+                row['owner_name']?.toString().trim().isNotEmpty == true
+                    ? row['owner_name'].toString()
+                    : (row['property_description']?.toString().trim().isNotEmpty == true
+                        ? row['property_description'].toString()
+                        : 'No name on record'),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 4),
               Text(row['phone']?.toString() ?? '', style: const TextStyle(color: textMuted)),
               const SizedBox(height: 12),
@@ -2297,11 +2304,21 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                             itemBuilder: (context, i) {
                               final row = _rows[i];
                               final name = row['owner_name']?.toString().trim();
+                              final propertyDesc = row['property_description']?.toString().trim();
+                              // Many bulk-uploaded rows (broker/portal exports) never carry an owner
+                              // name at all -- only a phone number and property details. Falling back
+                              // to the property/society name (instead of a bare "No name") keeps the
+                              // list usable and avoids it reading like a broken/error state.
+                              final displayName = (name?.isNotEmpty ?? false)
+                                  ? name!
+                                  : (propertyDesc?.isNotEmpty ?? false)
+                                      ? propertyDesc!
+                                      : (row['phone']?.toString() ?? 'Contact');
                               final isCommercial = row['property_type']?.toString() == 'Commercial';
                               final sqftText = (row['sqft']?.toString() ?? '').isNotEmpty ? '${row['sqft']} sqft' : null;
                               return ListRowCard(
-                                leading: InitialAvatar(text: (name?.isNotEmpty ?? false) ? name! : (row['phone']?.toString() ?? '?')),
-                                title: (name?.isNotEmpty ?? false) ? name! : 'No name · ${row['phone'] ?? ''}',
+                                leading: InitialAvatar(text: displayName),
+                                title: displayName,
                                 subtitle: [
                                   if (isCommercial) 'Commercial',
                                   row['locality'],
@@ -2726,7 +2743,14 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(row!['owner_name']?.toString().trim().isNotEmpty == true ? row['owner_name'].toString() : 'No name on record', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                                    Text(
+                                      row!['owner_name']?.toString().trim().isNotEmpty == true
+                                          ? row['owner_name'].toString()
+                                          : (row['property_description']?.toString().trim().isNotEmpty == true
+                                              ? row['property_description'].toString()
+                                              : 'No name on record'),
+                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                    ),
                                     const SizedBox(height: 4),
                                     Text(row['phone']?.toString() ?? '', style: const TextStyle(color: textMuted)),
                                     const SizedBox(height: 10),
