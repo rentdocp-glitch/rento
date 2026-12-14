@@ -1206,6 +1206,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         const Text('Recent Activity', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
                         const SizedBox(height: 10),
                         _buildRecentActivity(),
+                        const SizedBox(height: 22),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen())),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: cardBorder),
+                              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 8, offset: const Offset(0, 3))],
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(9),
+                                  decoration: BoxDecoration(color: brandBlue.withOpacity(0.12), borderRadius: BorderRadius.circular(11)),
+                                  child: const Icon(Icons.calculate_outlined, color: brandBlue, size: 20),
+                                ),
+                                const SizedBox(width: 12),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('Fee Calculator', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: textDark)),
+                                      Text('Stamp duty, registration aur service fee estimate', style: TextStyle(fontSize: 11.5, color: textMuted)),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right, color: textMuted, size: 20),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -6949,6 +6983,259 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
             ],
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Fee Calculator — same logic (and same two bug fixes) as the web CRM's
+/// Fee Calculator page, ported to a native screen so it works in-app without
+/// needing a login. Estimates stamp duty, registration fee, document
+/// handling charges and the doorstep service fee for a Leave & License
+/// rent agreement.
+class FeeCalculatorScreen extends StatefulWidget {
+  const FeeCalculatorScreen({super.key});
+  @override
+  State<FeeCalculatorScreen> createState() => _FeeCalculatorScreenState();
+}
+
+class _FeeCalculatorFee {
+  final double totalRent;
+  final double notionalInterest;
+  final double stampDutyBase;
+  final int stampDuty;
+  final int registrationFee;
+  final int documentHandlingCharges;
+  final int governmentTotal;
+  final int serviceFee;
+  final int grandTotal;
+  const _FeeCalculatorFee({
+    required this.totalRent,
+    required this.notionalInterest,
+    required this.stampDutyBase,
+    required this.stampDuty,
+    required this.registrationFee,
+    required this.documentHandlingCharges,
+    required this.governmentTotal,
+    required this.serviceFee,
+    required this.grandTotal,
+  });
+}
+
+class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
+  final _rentCtrl = TextEditingController();
+  final _depositCtrl = TextEditingController();
+  final _monthsCtrl = TextEditingController(text: '11');
+  final _serviceFeeCtrl = TextEditingController();
+  _FeeCalculatorFee? _result;
+  bool _suspiciouslyHigh = false;
+
+  @override
+  void dispose() {
+    _rentCtrl.dispose();
+    _depositCtrl.dispose();
+    _monthsCtrl.dispose();
+    _serviceFeeCtrl.dispose();
+    super.dispose();
+  }
+
+  double _num(TextEditingController c) => double.tryParse(c.text.trim()) ?? 0;
+
+  // Bug fix (same as web CRM): parsing months with `int.parse(...) ?? 11`
+  // style logic would silently turn an explicit "0" into 11 because 0 is
+  // falsy-like in the old JS port. Here we explicitly check <= 0 instead.
+  int _toMonths(String value) {
+    final v = int.tryParse(value.trim());
+    if (v == null || v <= 0) return 11;
+    return v;
+  }
+
+  void _compute() {
+    final rent = _num(_rentCtrl);
+    final deposit = _num(_depositCtrl);
+    final months = _toMonths(_monthsCtrl.text);
+    final serviceFee = _num(_serviceFeeCtrl).round();
+
+    final totalRent = rent * months;
+    final notionalInterest = deposit * 0.10 * (months / 12);
+    final stampDutyBase = totalRent + notionalInterest;
+    final stampDuty = (stampDutyBase * 0.0025).round();
+    const registrationFee = 1000;
+    const documentHandlingCharges = 300;
+    final governmentTotal = stampDuty + registrationFee + documentHandlingCharges;
+    final grandTotal = governmentTotal + serviceFee;
+
+    setState(() {
+      _result = _FeeCalculatorFee(
+        totalRent: totalRent,
+        notionalInterest: notionalInterest,
+        stampDutyBase: stampDutyBase,
+        stampDuty: stampDuty,
+        registrationFee: registrationFee,
+        documentHandlingCharges: documentHandlingCharges,
+        governmentTotal: governmentTotal,
+        serviceFee: serviceFee,
+        grandTotal: grandTotal,
+      );
+      _suspiciouslyHigh = false;
+    });
+  }
+
+  // Bug fix (same as web CRM): the old check used a fixed ₹1,00,000 ceiling,
+  // so a perfectly valid total for a high-rent property would get wrongly
+  // flagged as "too high". Flag only when abnormal both in absolute terms
+  // and relative to what was actually computed.
+  void _checkEnteredTotal(String value) {
+    if (_result == null) return;
+    final entered = double.tryParse(value.trim()) ?? 0;
+    setState(() {
+      _suspiciouslyHigh = entered > 100000 && entered > _result!.grandTotal * 5;
+    });
+  }
+
+  Widget _row(String label, String value, {bool bold = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: TextStyle(fontSize: 13, color: bold ? textDark : textMuted, fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+            Text(value, style: TextStyle(fontSize: 13, color: textDark, fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
+          ],
+        ),
+      );
+
+  Widget _field(String label, TextEditingController ctrl, {String? hint}) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: textDark)),
+            const SizedBox(height: 6),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: InputDecoration(
+                hintText: hint,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: cardBorder)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: cardBorder)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: brandBlue)),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final result = _result;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF7F8FC),
+      appBar: AppBar(title: const Text('Fee Calculator'), backgroundColor: brandBlue, foregroundColor: Colors.white),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Rent agreement ke liye stamp duty, registration aur doorstep service fee ka estimate nikalein.',
+              style: TextStyle(fontSize: 12.5, color: textMuted),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _field('Monthly Rent (₹)', _rentCtrl, hint: 'e.g. 15000'),
+                  _field('Deposit (₹)', _depositCtrl, hint: 'e.g. 50000'),
+                  const Text('License Period', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: textDark)),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      ChoiceChip(label: const Text('11 months'), selected: _monthsCtrl.text == '11', onSelected: (_) => setState(() => _monthsCtrl.text = '11')),
+                      const SizedBox(width: 8),
+                      ChoiceChip(label: const Text('22 months'), selected: _monthsCtrl.text == '22', onSelected: (_) => setState(() => _monthsCtrl.text = '22')),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _field('Months (custom)', _monthsCtrl, hint: '11'),
+                  _field('Doorstep Service Fee (₹)', _serviceFeeCtrl, hint: 'e.g. 1500'),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                      onPressed: _compute,
+                      child: const Text('Calculate'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (result != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Breakdown', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: textDark)),
+                    const SizedBox(height: 8),
+                    _row('Total Rent (period)', currency.format(result.totalRent)),
+                    _row('Notional Interest on Deposit', currency.format(result.notionalInterest)),
+                    _row('Stamp Duty (0.25%)', currency.format(result.stampDuty)),
+                    _row('Registration Fee', currency.format(result.registrationFee)),
+                    _row('Document Handling Charges', currency.format(result.documentHandlingCharges)),
+                    const Divider(height: 18),
+                    _row('Government Total', currency.format(result.governmentTotal), bold: true),
+                    _row('Doorstep Service Fee', currency.format(result.serviceFee)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: brandBlue.withOpacity(0.08), borderRadius: BorderRadius.circular(16), border: Border.all(color: brandBlue.withOpacity(0.25))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Grand Total (estimate)', style: TextStyle(fontSize: 12.5, color: textMuted, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 4),
+                    Text(currency.format(result.grandTotal), style: const TextStyle(fontSize: 22, color: brandBlue, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 10),
+                    TextField(
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: _checkEnteredTotal,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'Edit total if client already agreed a different amount',
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+                      ),
+                    ),
+                    if (_suspiciouslyHigh) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(Icons.warning_amber_rounded, color: warningAmber, size: 16),
+                          const SizedBox(width: 6),
+                          const Expanded(child: Text('Ye amount estimate se kaafi zyada lag raha hai — ek baar check kar lein.', style: TextStyle(fontSize: 11.5, color: warningAmber, fontWeight: FontWeight.w600))),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
