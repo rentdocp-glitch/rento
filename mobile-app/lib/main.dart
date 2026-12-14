@@ -1097,15 +1097,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                         const Text('Quick Actions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
                         const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            QuickActionButton(icon: Icons.person_add_alt_1, label: 'Customer', color: brandBlue, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen()))),
-                            QuickActionButton(icon: Icons.add_call, label: 'Lead', color: warningAmber, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen()))),
-                            QuickActionButton(icon: Icons.description, label: 'Agreement', color: const Color(0xFF8B5CF6), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
-                            QuickActionButton(icon: Icons.task_alt, label: 'Task', color: successGreen, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
-                            QuickActionButton(icon: Icons.contact_page, label: 'Acquisition', color: const Color(0xFFDB2777), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
-                          ],
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              QuickActionButton(icon: Icons.person_add_alt_1, label: 'Customer', color: brandBlue, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomersScreen()))),
+                              const SizedBox(width: 14),
+                              QuickActionButton(icon: Icons.add_call, label: 'Lead', color: warningAmber, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen()))),
+                              const SizedBox(width: 14),
+                              QuickActionButton(icon: Icons.description, label: 'Agreement', color: const Color(0xFF8B5CF6), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen()))),
+                              const SizedBox(width: 14),
+                              QuickActionButton(icon: Icons.task_alt, label: 'Task', color: successGreen, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
+                              const SizedBox(width: 14),
+                              QuickActionButton(icon: Icons.contact_page, label: 'Acquisition', color: const Color(0xFFDB2777), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
+                              const SizedBox(width: 14),
+                              QuickActionButton(icon: Icons.calculate_outlined, label: 'Calculator', color: const Color(0xFF0D9488), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen()))),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 22),
                         const Text('Overview', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
