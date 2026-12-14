@@ -188,6 +188,52 @@ class UpdateBanner extends StatelessWidget {
   }
 }
 
+/// Prominent, tappable banner shown on the Home dashboard whenever at least
+/// one acquisition contact has replied "Interested" to the WhatsApp outreach
+/// template — so a fresh reply is noticed at a glance instead of being
+/// buried inside the Overview grid. Tapping it opens the Acquisition list
+/// pre-filtered to "Interested".
+class InterestedRepliesBanner extends StatelessWidget {
+  final int count;
+  final VoidCallback onTap;
+  const InterestedRepliesBanner({super.key, required this.count, required this.onTap});
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: successGreen.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: successGreen.withOpacity(0.35)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.mark_chat_unread, color: successGreen, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  count == 1
+                      ? '1 customer ne WhatsApp pe "Interested" reply kiya hai!'
+                      : '$count customers ne WhatsApp pe "Interested" reply kiya hai!',
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: textDark),
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: successGreen, size: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Supabase.initialize(url: supabaseUrl, anonKey: supabaseAnonKey);
@@ -917,6 +963,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final monthStart = DateTime(DateTime.now().year, DateTime.now().month, 1).toIso8601String().substring(0, 10);
 
       final newAcquisitionContacts = await crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'Daily Data').count(CountOption.exact);
+      final interestedReplies = await crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'Interested').count(CountOption.exact);
       final messagedToday = await crm.from('acquisition_contacts').select('id').gte('last_contact_at', todayStr).count(CountOption.exact);
       final messagedTotal = await crm.from('acquisition_contacts').select('id').not('last_contact_at', 'is', null).count(CountOption.exact);
       final newLeads = await crm.from('leads').select('id').eq('status', 'New').count(CountOption.exact);
@@ -956,6 +1003,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       setState(() {
         _counts = {
           'New Acquisition Contacts': newAcquisitionContacts.count,
+          'Interested Replies': interestedReplies.count,
           'Messaged Today': messagedToday.count,
           'Total Messaged': messagedTotal.count,
           'New Leads': newLeads.count,
@@ -984,6 +1032,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Agreements / Expiring in 30 Days moved into "Agreements Overview" below,
   // per the approved design's section split.
   static const _overviewKeys = [
+    'Interested Replies',
     'New Acquisition Contacts',
     'Messaged Today',
     'Total Messaged',
@@ -995,6 +1044,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ];
 
   static const _overviewColors = {
+    'Interested Replies': successGreen,
     'New Acquisition Contacts': brandBlue,
     'Messaged Today': Color(0xFF0EA5A4),
     'Total Messaged': Color(0xFF0284C7),
@@ -1006,6 +1056,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   };
 
   static const _icons = {
+    'Interested Replies': Icons.mark_chat_unread,
     'New Acquisition Contacts': Icons.contacts_outlined,
     'Messaged Today': Icons.chat_bubble_outline,
     'Total Messaged': Icons.mark_chat_read_outlined,
@@ -1039,6 +1090,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           UpdateBanner(info: _updateInfo!, onDismiss: () => setState(() => _updateInfo = null)),
                           const SizedBox(height: 16),
                         ],
+                        if ((_counts['Interested Replies'] ?? 0) > 0)
+                          InterestedRepliesBanner(
+                            count: _counts['Interested Replies'] ?? 0,
+                            onTap: () => _openOverviewCard(context, 'Interested Replies'),
+                          ),
                         const Text('Quick Actions', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5, color: textDark)),
                         const SizedBox(height: 12),
                         Row(
@@ -1330,6 +1386,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _openOverviewCard(BuildContext context, String key) {
     Widget? screen;
     switch (key) {
+      case 'Interested Replies':
+        screen = const AcquisitionScreen(initialStatusFilter: 'Interested');
+        break;
       case 'New Acquisition Contacts':
         screen = const AcquisitionScreen(initialStatusFilter: 'Daily Data');
         break;
