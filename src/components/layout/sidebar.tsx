@@ -19,6 +19,7 @@ import {
   Menu,
   X,
   Network,
+  Calculator,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logoutAction } from "@/app/login/actions";
@@ -53,6 +54,7 @@ const NAV = [
     icon: Settings,
     roles: ["super_admin"] as StaffRole[],
   },
+  { href: "/fee-calculator", label: "Fee Calculator", icon: Calculator, roles: null },
 ] as const;
 
 function NavLinks({
