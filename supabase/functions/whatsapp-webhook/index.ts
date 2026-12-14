@@ -27,7 +27,10 @@ const WA_ACCESS_TOKEN = Deno.env.get('WHATSAPP_ACCESS_TOKEN') ?? '';
 const WA_PHONE_NUMBER_ID = Deno.env.get('WHATSAPP_PHONE_NUMBER_ID') ?? '';
 const ANTHROPIC_API_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
 
-const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+// IMPORTANT: this project's app tables live in the "rent_crm" schema, not
+// "public" — the client must be told that explicitly or every .from(...)
+// call fails with "Could not find the table 'public.X' in the schema cache".
+const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { db: { schema: 'rent_crm' } });
 
 const HANDOVER_KEYWORDS_FALLBACK = ['human', 'staff', 'agent', 'manager', 'complaint'];
 

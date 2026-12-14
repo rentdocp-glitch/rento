@@ -28,7 +28,10 @@ const TEMPLATE_NAME = 'flat_rented_check_mr';
 const TEMPLATE_LANGUAGE = 'mr';
 const MAX_BATCH = 50;
 
-const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+// IMPORTANT: app tables live in the "rent_crm" schema, not "public" — must
+// be set explicitly or every .from(...) call fails with "Could not find the
+// table 'public.X' in the schema cache".
+const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { db: { schema: 'rent_crm' } });
 
 type ContactRow = {
   id: string;
