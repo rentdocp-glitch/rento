@@ -8,6 +8,7 @@ import {
   Users,
   Building2,
   Target,
+  UserPlus,
   FileSignature,
   FolderLock,
   Wallet,
@@ -27,6 +28,7 @@ const NAV = [
   { href: "/customers", label: "Customers", icon: Users, roles: null },
   { href: "/properties", label: "Properties", icon: Building2, roles: null },
   { href: "/leads", label: "Leads", icon: Target, roles: null },
+  { href: "/acquisition", label: "Acquisition", icon: UserPlus, roles: null },
   { href: "/agreements", label: "Agreements", icon: FileSignature, roles: null },
   { href: "/documents", label: "Documents", icon: FolderLock, roles: null },
   {
