@@ -125,3 +125,58 @@ export async function bulkCreateAcquisitionContactsAction(
   revalidatePath("/dashboard");
   return result;
 }
+
+export interface SendTemplateDetail {
+  id: string;
+  status: "sent" | "failed" | "skipped";
+  reason?: string;
+}
+
+export interface SendTemplateResult {
+  sent: number;
+  failed: number;
+  skipped: number;
+  details: SendTemplateDetail[];
+  error?: string;
+}
+
+// Triggers the `flat_rented_check_mr` WhatsApp template (WABA "Easy Deals",
+// number 9637377179) for the given acquisition_contacts rows, via the
+// whatsapp-send-template Edge Function. Returns 503 (as `error`) until the
+// owner adds the WHATSAPP_TEMPLATE_ACCESS_TOKEN / WHATSAPP_TEMPLATE_PHONE_NUMBER_ID
+// secrets in Supabase — see that function's own header comment.
+export async function sendWhatsappTemplateAction(contactIds: string[]): Promise<SendTemplateResult> {
+  if (!contactIds || contactIds.length === 0) {
+    return { sent: 0, failed: 0, skipped: 0, details: [], error: "Koi contact select nahi kiya gaya." };
+  }
+  if (contactIds.length > 50) {
+    return {
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      details: [],
+      error: "Ek baar mein 50 se zyada contacts ko template na bhejein — chhote batch mein bhejein.",
+    };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.functions.invoke("whatsapp-send-template", {
+    body: { contact_ids: contactIds },
+  });
+
+  if (error) {
+    // Edge Function returned non-2xx (e.g. 503 "not configured yet") — surface its own message.
+    const context = (error as { context?: { json?: () => Promise<{ error?: string }> } }).context;
+    const parsed = await context?.json?.().catch(() => null);
+    return {
+      sent: 0,
+      failed: 0,
+      skipped: 0,
+      details: [],
+      error: parsed?.error || error.message || "Template bhejne mein error aaya.",
+    };
+  }
+
+  revalidatePath("/acquisition");
+  return data as SendTemplateResult;
+}
