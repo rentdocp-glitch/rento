@@ -43,6 +43,24 @@ export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type TaskStatusT = "open" | "in_progress" | "done" | "cancelled";
 export type PaymentMethod = "cash" | "upi" | "bank_transfer" | "other";
 export type PaymentStatus = "pending" | "partial" | "paid" | "refunded";
+export type AcquisitionStatus =
+  | "Daily Data"
+  | "New Data"
+  | "Consent Pending"
+  | "Eligible for WhatsApp"
+  | "Campaign Sent"
+  | "Delivered"
+  | "Replied"
+  | "Interested"
+  | "Property Available"
+  | "Tenant Finalized"
+  | "Agreement Required"
+  | "Follow-up"
+  | "Converted"
+  | "Not Interested"
+  | "Invalid Number"
+  | "Do Not Contact";
+export type ConsentStatus = "unknown" | "opted_in" | "opted_out";
 
 export type Profile = {
   id: string;
@@ -98,6 +116,43 @@ export type Lead = {
   remarks: string | null;
   created_at: string;
   updated_at: string;
+}
+
+// Owner/property leads collected for the "has this flat been rented?"
+// acquisition outreach (bulk-imported or added one at a time, then messaged
+// over WhatsApp from the mobile app). Shared with the Flutter app — same
+// rent_crm.acquisition_contacts table, same columns/CHECK constraint.
+export type AcquisitionContact = {
+  id: string;
+  owner_name: string | null;
+  phone: string;
+  property_description: string | null;
+  locality: string | null;
+  bhk: string | null;
+  sqft: string | null;
+  price_text: string | null;
+  remarks: string | null;
+  import_batch: string;
+  import_source: string | null;
+  acquisition_status: AcquisitionStatus;
+  consent_status: ConsentStatus;
+  consent_source: string | null;
+  consent_recorded_at: string | null;
+  assigned_to: string | null;
+  converted_customer_id: string | null;
+  created_at: string;
+  updated_at: string;
+  contact_notes: string | null;
+  last_contact_at: string | null;
+  opted_out: boolean;
+  opted_out_at: string | null;
+  society_name: string | null;
+  flat_no: string | null;
+  floor: string | null;
+  road: string | null;
+  pincode: string | null;
+  property_type: string | null;
+  phone_digits: string | null;
 }
 
 export type Agreement = {
@@ -243,6 +298,27 @@ export type Database = {
             columns: ["property_id"];
             isOneToOne: false;
             referencedRelation: "properties";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      acquisition_contacts: {
+        Row: AcquisitionContact;
+        Insert: Partial<AcquisitionContact> & Pick<AcquisitionContact, "phone" | "import_batch">;
+        Update: Partial<AcquisitionContact>;
+        Relationships: [
+          {
+            foreignKeyName: "acquisition_contacts_assigned_to_fkey";
+            columns: ["assigned_to"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "acquisition_contacts_converted_customer_id_fkey";
+            columns: ["converted_customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
             referencedColumns: ["id"];
           },
         ];
