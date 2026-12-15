@@ -5503,6 +5503,13 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
     for (final c in [_rentCtrl, _depositCtrl, _monthsCtrl, _serviceFeeCtrl, _customerNameCtrl]) {
       c.addListener(() => setState(() {}));
     }
+    // 15 Dec 2026 (second request): owner's own service fee is NOT a fixed
+    // number — it's whatever the client actually agrees to pay minus the
+    // fixed government fees, and that's his real profit on the job (varies
+    // 700/1000/1200 etc. deal to deal). So as he types a new total, he needs
+    // to see what that leaves for the doorstep service IMMEDIATELY, not only
+    // after tapping away — rebuild on every keystroke here for that.
+    _totalCtrl.addListener(() => setState(() {}));
     _syncYearControllers();
     _totalFocus.addListener(() {
       if (_totalFocus.hasFocus) {
@@ -5651,6 +5658,21 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
   }
 
   double _num(TextEditingController c) => double.tryParse(c.text.trim()) ?? 0;
+
+  /// What the doorstep service fee (the owner's own profit — government fees
+  /// are fixed and never his to keep) would be RIGHT NOW if the Total field's
+  /// current typed text were committed, given [current]'s government total.
+  /// Live — recomputed on every keystroke via the _totalCtrl listener in
+  /// initState — so the owner sees his profit update as he types, not only
+  /// after he taps away (15 Dec 2026 second request). Clamped at 0 (never
+  /// shows a negative "profit"); returns null while the field is empty/not a
+  /// number, so the UI can fall back to the last committed service fee.
+  int? _liveServiceFeePreview(FeeBreakdown current) {
+    final entered = int.tryParse(_totalCtrl.text.trim());
+    if (entered == null) return null;
+    final preview = entered - current.governmentTotal;
+    return preview < 0 ? 0 : preview;
+  }
 
   FeeBreakdown get _fee {
     final deposit = _num(_depositCtrl);
@@ -6081,13 +6103,38 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  // Live doorstep-service (= owner's own profit) preview — 15
+                  // Dec 2026 second request. This is NOT a fixed number for
+                  // this business (varies 700/1000/1200 deal to deal — it's
+                  // whatever's left after the fixed government fees), so the
+                  // owner needs to see it update AS he types the total the
+                  // client agreed to, not only after tapping away. No ₹
+                  // symbol here on purpose (owner's own request) — it's
+                  // meant as a quick glance-and-read number, the currency is
+                  // already obvious from the rest of the screen.
+                  Builder(builder: (context) {
+                    final preview = _liveServiceFeePreview(f) ?? f.serviceFee;
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(color: Colors.white.withOpacity(0.14), borderRadius: BorderRadius.circular(10)),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Doorstep service (your profit)', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                          Text('$preview', style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w900)),
+                        ],
+                      ),
+                    );
+                  }),
                   const SizedBox(height: 6),
                   Row(children: [
                     const Icon(Icons.touch_app_outlined, size: 13, color: Colors.white70),
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        'Tap ₹ to change the total — doorstep service fee auto-adjusts (kam liya to kam, zyada liya to zyada).',
+                        'Tap ₹ to change the total — profit line above updates as you type.',
                         style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.3),
                       ),
                     ),
