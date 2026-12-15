@@ -36,6 +36,18 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- 15 Dec 2026: owner reported a white/blank screen right after
+                 pressing Calculate on the Fee Calculator (the gradient Total
+                 banner is the thing that appears at that moment). This is a
+                 known Flutter "Impeller" rendering-engine issue on some
+                 budget/older Android GPUs, where a gradient fill can fail to
+                 draw and leaves a blank/white area behind. Falling back to
+                 the older, battle-tested Skia renderer avoids this whole
+                 class of bug app-wide, not just on this one screen. -->
+            <meta-data
+              android:name="io.flutter.embedding.android.EnableImpeller"
+              android:value="false"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

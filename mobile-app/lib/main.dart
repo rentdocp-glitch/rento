@@ -5602,11 +5602,26 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
       );
       return;
     }
-    final f = _fee;
-    setState(() {
-      _calculatedFee = f;
-      _totalCtrl.text = '${f.grandTotal}';
-    });
+    // 15 Dec 2026: wrapped in try/catch — if any field somehow holds a value
+    // that the math can't handle, show a plain error instead of letting an
+    // uncaught exception leave the Fee Breakdown/Total area blank/white with
+    // nothing on screen explaining why.
+    try {
+      final f = _fee;
+      setState(() {
+        _calculatedFee = f;
+        _totalCtrl.text = '${f.grandTotal}';
+      });
+      // Jump straight into the Total field with the keypad already open and
+      // the number pre-selected (15 Dec 2026 request) — one less tap to
+      // override the total right after calculating, instead of having to
+      // scroll down and tap the ₹ amount first.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) FocusScope.of(context).requestFocus(_totalFocus);
+      });
+    } catch (e) {
+      if (mounted) _showError(context, e);
+    }
   }
 
   void _syncYearControllers() {
@@ -6011,38 +6026,72 @@ class _FeeCalculatorScreenState extends State<FeeCalculatorScreen> {
             // pay and the doorstep service fee above auto-adjusts to match —
             // government fees stay fixed, so the whole difference lands in
             // the service fee, which is the owner's own profit.
+            //
+            // Redesigned 15 Dec 2026: `color: brandBlue` is a solid fallback
+            // painted first, with the gradient layered on top — if the
+            // gradient ever fails to paint on a particular device/GPU, the
+            // banner still shows as solid brand-blue instead of turning
+            // blank/white and swallowing the white total text with it (the
+            // actual white-screen bug the owner hit). The ₹ amount is now a
+            // separate white pill so it visibly reads as an editable field
+            // rather than plain banner text, and a one-line note underneath
+            // spells out exactly what editing it does.
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
               decoration: BoxDecoration(
+                color: brandBlue,
                 gradient: const LinearGradient(colors: [brandBlue, brandBlueDark], begin: Alignment.centerLeft, end: Alignment.centerRight),
                 borderRadius: BorderRadius.circular(16),
+                boxShadow: [BoxShadow(color: brandBlue.withOpacity(0.25), blurRadius: 10, offset: const Offset(0, 4))],
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Estimated Total\n(tap ₹ to edit)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5, height: 1.3)),
-                  SizedBox(
-                    width: 170,
-                    child: TextField(
-                      controller: _totalCtrl,
-                      focusNode: _totalFocus,
-                      textAlign: TextAlign.right,
-                      keyboardType: const TextInputType.numberWithOptions(),
-                      inputFormatters: _digitsOnly,
-                      onSubmitted: (_) => _totalFocus.unfocus(),
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24),
-                      cursorColor: Colors.white,
-                      decoration: const InputDecoration(
-                        prefixText: '₹',
-                        prefixStyle: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 24),
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Text('Estimated Total', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                      GestureDetector(
+                        onTap: () => FocusScope.of(context).requestFocus(_totalFocus),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
+                          child: IntrinsicWidth(
+                            child: TextField(
+                              controller: _totalCtrl,
+                              focusNode: _totalFocus,
+                              textAlign: TextAlign.right,
+                              keyboardType: const TextInputType.numberWithOptions(),
+                              inputFormatters: _digitsOnly,
+                              onSubmitted: (_) => _totalFocus.unfocus(),
+                              style: const TextStyle(color: brandBlueDark, fontWeight: FontWeight.w900, fontSize: 22),
+                              cursorColor: brandBlueDark,
+                              decoration: const InputDecoration(
+                                prefixText: '₹',
+                                prefixStyle: TextStyle(color: brandBlueDark, fontWeight: FontWeight.w900, fontSize: 22),
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(children: [
+                    const Icon(Icons.touch_app_outlined, size: 13, color: Colors.white70),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        'Tap ₹ to change the total — doorstep service fee auto-adjusts (kam liya to kam, zyada liya to zyada).',
+                        style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.3),
                       ),
                     ),
-                  ),
+                  ]),
                 ],
               ),
             ),
