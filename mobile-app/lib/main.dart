@@ -1873,6 +1873,28 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   final Set<String> _selectedForTemplate = {};
   bool _sendingTemplate = false;
 
+  // Which Cloud-API template to send when the owner taps "Send Template"
+  // below (16 Dec 2026 request): the owner wanted a second, Utility-category
+  // template (`rent_agreement_service_info_v4_mr`, submitted to Meta under
+  // the Easy Deals WABA, same ₹500 balance) usable here once it's approved,
+  // instead of only the original `flat_rented_check_mr`. Selecting exactly
+  // one contact in the list above and sending works the same as sending to
+  // many — this already covers "send directly to one customer".
+  // `rent_agreement_service_info_v4_mr` is still "In review" with Meta as of
+  // 16 Dec — sending with it before approval will just fail per-contact with
+  // Meta's own error (shown in the Sending result), nothing destructive. No
+  // further app change is needed once Meta approves it; the owner can just
+  // pick it here and it will start working.
+  static const List<Map<String, dynamic>> _templateOptions = [
+    {'id': 'flat_rented_check_mr', 'label': 'Flat Rented? (Marketing · live)', 'pending': false},
+    {
+      'id': 'rent_agreement_service_info_v4_mr',
+      'label': 'Rent Agreement Reminder (Utility · pending Meta approval)',
+      'pending': true,
+    },
+  ];
+  String _selectedTemplateId = 'flat_rented_check_mr';
+
   void _toggleSelectedForTemplate(String id) {
     setState(() {
       if (_selectedForTemplate.contains(id)) {
@@ -1894,7 +1916,10 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
     }
     setState(() => _sendingTemplate = true);
     try {
-      final res = await supabase.functions.invoke('whatsapp-send-template', body: {'contact_ids': ids});
+      final res = await supabase.functions.invoke(
+        'whatsapp-send-template',
+        body: {'contact_ids': ids, 'template': _selectedTemplateId},
+      );
       final data = res.data;
       final sent = (data is Map && data['sent'] is num) ? data['sent'] as num : 0;
       final failed = (data is Map && data['failed'] is num) ? data['failed'] as num : 0;
@@ -2456,25 +2481,68 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                         decoration: BoxDecoration(color: brandBlue.withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: Text(
-                                '${_selectedForTemplate.length} selected',
-                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: brandBlue),
+                            DropdownButtonFormField<String>(
+                              value: _selectedTemplateId,
+                              isDense: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Template',
+                                isDense: true,
+                                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                border: OutlineInputBorder(),
+                                filled: true,
+                                fillColor: Colors.white,
                               ),
+                              items: _templateOptions
+                                  .map((t) => DropdownMenuItem<String>(
+                                        value: t['id'] as String,
+                                        child: Text(
+                                          t['label'] as String,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: (t['pending'] as bool) ? textMuted : null,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v == null) return;
+                                setState(() => _selectedTemplateId = v);
+                              },
                             ),
-                            TextButton(
-                              onPressed: _sendingTemplate ? null : () => setState(() => _selectedForTemplate.clear()),
-                              child: const Text('Clear'),
-                            ),
-                            FilledButton.icon(
-                              style: FilledButton.styleFrom(backgroundColor: brandBlue),
-                              onPressed: _sendingTemplate ? null : _sendTemplateToSelected,
-                              icon: _sendingTemplate
-                                  ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                  : const Icon(Icons.send_rounded, size: 16),
-                              label: Text(_sendingTemplate ? 'Sending...' : 'Send Template'),
+                            if (_templateOptions.firstWhere((t) => t['id'] == _selectedTemplateId)['pending'] == true)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 4, left: 2),
+                                child: Text(
+                                  'Ye template abhi Meta ke paas review mein hai — approve hone tak send fail ho sakta hai.',
+                                  style: TextStyle(fontSize: 11, color: textMuted),
+                                ),
+                              ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${_selectedForTemplate.length} selected',
+                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: brandBlue),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: _sendingTemplate ? null : () => setState(() => _selectedForTemplate.clear()),
+                                  child: const Text('Clear'),
+                                ),
+                                FilledButton.icon(
+                                  style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                                  onPressed: _sendingTemplate ? null : _sendTemplateToSelected,
+                                  icon: _sendingTemplate
+                                      ? const SizedBox(height: 14, width: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                      : const Icon(Icons.send_rounded, size: 16),
+                                  label: Text(_sendingTemplate ? 'Sending...' : 'Send Template'),
+                                ),
+                              ],
                             ),
                           ],
                         ),
