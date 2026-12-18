@@ -129,12 +129,20 @@ function parseRows(raw: string): BulkAcquisitionRow[] {
   return rows;
 }
 
+// Server action rejects anything over 500 rows in one call. Rather than make
+// the owner split a big CSV by hand (he asked for this, 18 Dec 2026: "mai
+// upload kr saku ye provision kr do, tum mat karo" — give him a way to do
+// large uploads himself), the client auto-splits into batches this size and
+// calls the action once per batch, showing progress as it goes.
+const CHUNK_SIZE = 400;
+
 export function AcquisitionBulkUploadDialog() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<BulkAcquisitionResult | null>(null);
 
   function handleCopySample() {
@@ -172,33 +180,57 @@ export function AcquisitionBulkUploadDialog() {
     }
     setPending(true);
     setResult(null);
-    try {
-      // 18 Dec 2026 fix: previously this call had no try/catch, so a
-      // network hiccup or server error left the button stuck on
-      // "Uploading..." forever (setPending(false) was never reached,
-      // since an exception skips every line after the await). Now any
-      // failure is caught, surfaced as a toast, and the button always
-      // comes back to "Upload".
-      const res = await bulkCreateAcquisitionContactsAction(rows);
-      setResult(res);
 
-      if (res.added > 0) {
-        toast.success(`${res.added} contact(s) add ho gaye (status: Daily Data)`);
+    // 18 Dec 2026: auto-split into <=CHUNK_SIZE batches so a large CSV
+    // (hundreds or thousands of rows — e.g. a full "ALL localities" master
+    // sheet) uploads in one click instead of the owner manually cutting it
+    // into pieces under the server's 500-row cap. Each batch is a separate
+    // call; if one batch fails, the ones already uploaded stay uploaded —
+    // only that batch (and any after it) need a retry.
+    const chunks: BulkAcquisitionRow[][] = [];
+    for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+      chunks.push(rows.slice(i, i + CHUNK_SIZE));
+    }
+    setProgress({ done: 0, total: chunks.length });
+
+    const combined: BulkAcquisitionResult = { added: 0, skipped: 0, errors: [] };
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        // 18 Dec 2026 fix: previously this call had no try/catch, so a
+        // network hiccup or server error left the button stuck on
+        // "Uploading..." forever (setPending(false) was never reached,
+        // since an exception skips every line after the await). Now any
+        // failure is caught, surfaced as a toast, and the button always
+        // comes back to "Upload" — and, with chunking, batches already
+        // done before the failure are not lost or re-sent.
+        const res = await bulkCreateAcquisitionContactsAction(chunks[i]);
+        combined.added += res.added;
+        combined.skipped += res.skipped;
+        combined.errors.push(...res.errors);
+        setProgress({ done: i + 1, total: chunks.length });
+        setResult({ ...combined });
+      }
+
+      if (combined.added > 0) {
+        toast.success(`${combined.added} contact(s) add ho gaye (status: Daily Data)`);
         router.refresh();
       }
-      if (res.skipped > 0) {
-        toast.error(`${res.skipped} row skip hui — neeche details dekhein`);
+      if (combined.skipped > 0) {
+        toast.error(`${combined.skipped} row skip hui — neeche details dekhein`);
       }
-      if (res.added === 0 && res.skipped === 0 && res.errors.length > 0) {
-        toast.error(res.errors[0]);
+      if (combined.added === 0 && combined.skipped === 0 && combined.errors.length > 0) {
+        toast.error(combined.errors[0]);
       }
     } catch (err) {
       toast.error(
-        "Upload fail hua (network ya server error) — dobara try karein. Agar phir bhi na ho to kam rows ke chhote batch mein try karein."
+        `Upload beech mein ruk gaya (network ya server error) — ${combined.added} contact(s) already add ho chuke hain, baaki dobara try karein.`
       );
-      setResult({ added: 0, skipped: rows.length, errors: [String(err instanceof Error ? err.message : err)] });
+      combined.errors.push(String(err instanceof Error ? err.message : err));
+      setResult({ ...combined });
+      if (combined.added > 0) router.refresh();
     } finally {
       setPending(false);
+      setProgress(null);
     }
   }
 
@@ -263,7 +295,9 @@ export function AcquisitionBulkUploadDialog() {
             Columns: owner_name, phone, property_type, society_name, flat_no, floor, road,
             property_description, locality, pincode, bhk, sqft, price_text, remarks — sirf phone zaroori hai,
             baaki optional hain. Naye contacts &quot;Daily Data&quot; status se shuru honge (5 din baad khud
-            &quot;New Data&quot; mein chale jayenge agar koi action nahi hua).
+            &quot;New Data&quot; mein chale jayenge agar koi action nahi hua). Bade files (sainkdo/hazaro rows)
+            bhi chalega — system khud 400-400 ke batch mein upload karega. Pehle se CRM mein maujood phone
+            number automatically skip ho jayenge, repeat add nahi honge.
           </p>
 
           {result && (
@@ -285,7 +319,11 @@ export function AcquisitionBulkUploadDialog() {
 
         <DialogFooter>
           <Button type="button" onClick={handleUpload} disabled={pending || !text.trim()}>
-            {pending ? "Uploading..." : "Upload"}
+            {pending
+              ? progress
+                ? `Uploading batch ${progress.done}/${progress.total}...`
+                : "Uploading..."
+              : "Upload"}
           </Button>
         </DialogFooter>
       </DialogContent>
