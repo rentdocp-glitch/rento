@@ -2966,7 +2966,19 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
         }
         _load();
       } catch (e) {
-        if (mounted) _showError(context, e);
+        // 18 Dec 2026: acquisition_contacts.phone_digits now has a DB-level
+        // unique constraint (owner found 40 numbers duplicated 3x each,
+        // risking repeat WhatsApp sends to the same person). A manual add
+        // of a number already in the system hits that constraint — show a
+        // clear message instead of the raw Postgres error.
+        if (mounted) {
+          final msg = e.toString();
+          if (msg.contains('acquisition_contacts_phone_digits_unique') || msg.contains('duplicate key')) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ye number already CRM mein hai — dobara add nahi hua.')));
+          } else {
+            _showError(context, e);
+          }
+        }
       } finally {
         _submitting = false;
       }
@@ -7224,6 +7236,17 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
     });
   }
 
+  // 18 Dec 2026 fix: the old dedup check compared raw `phone` strings
+  // ("9876543210" vs "+91 9876543210" vs "09876543210" all looked
+  // different to it), which is exactly how 40 numbers ended up with 3
+  // copies each in the table. Now compares the same normalized last-10-
+  // digits form the DB's own generated `phone_digits` column uses, so a
+  // number already in the system in ANY format is caught as a duplicate.
+  static String _last10Digits(String raw) {
+    final digits = raw.replaceAll(RegExp(r'\D'), '');
+    return digits.length <= 10 ? digits : digits.substring(digits.length - 10);
+  }
+
   Future<void> _checkDuplicates() async {
     final phoneCol = _mapping['phone'];
     if (phoneCol == null) {
@@ -7232,16 +7255,17 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
     }
     setState(() => _importing = true);
     try {
-      final existing = await crm.from('acquisition_contacts').select('phone');
-      final existingSet = List<Map<String, dynamic>>.from(existing).map((r) => (r['phone'] ?? '').toString().trim()).toSet();
+      final existing = await crm.from('acquisition_contacts').select('phone_digits');
+      final existingSet = List<Map<String, dynamic>>.from(existing).map((r) => (r['phone_digits'] ?? '').toString().trim()).toSet();
       final seenInBatch = <String>{};
       final invalid = <int>[];
       final dup = <int>[];
       final validNew = <int>[];
       for (var i = 0; i < _rows.length; i++) {
         final row = _rows[i];
-        final phone = phoneCol < row.length ? row[phoneCol].trim() : '';
-        if (phone.isEmpty) {
+        final rawPhone = phoneCol < row.length ? row[phoneCol].trim() : '';
+        final phone = _last10Digits(rawPhone);
+        if (rawPhone.isEmpty || phone.length < 10) {
           invalid.add(i);
         } else if (existingSet.contains(phone) || seenInBatch.contains(phone)) {
           dup.add(i);
@@ -7316,7 +7340,14 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
         Navigator.pop(context);
       }
     } catch (e) {
-      if (mounted) _showError(context, e);
+      if (mounted) {
+        final msg = e.toString();
+        if (msg.contains('acquisition_contacts_phone_digits_unique') || msg.contains('duplicate key')) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Is batch mein koi number already CRM mein aa chuka hai (dusri jagah se) — poora batch cancel ho gaya, kuch insert nahi hua. Dobara "Check for duplicates" dabao, fir import karo.')));
+        } else {
+          _showError(context, e);
+        }
+      }
     } finally {
       if (mounted) setState(() => _importing = false);
     }
