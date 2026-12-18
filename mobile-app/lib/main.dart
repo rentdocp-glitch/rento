@@ -1909,6 +1909,28 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
     });
   }
 
+  // 18 Dec 2026 request: one tap to select every sendable (Daily Data / New
+  // Data, not opted-out) contact currently loaded in _rows, instead of
+  // ticking each checkbox by hand — capped at _maxTemplateBatch (50) same
+  // as a manual selection would be. Only touches contacts already visible
+  // on screen (the current filter/page), never contacts outside it.
+  List<String> get _visibleSendableIds => _rows
+      .where((row) =>
+          row['id'] != null &&
+          _templateSendableStatuses.contains(row['acquisition_status']?.toString()) &&
+          row['opted_out'] != true)
+      .map((row) => row['id'].toString())
+      .toList();
+
+  void _selectAllVisibleSendable() {
+    setState(() {
+      for (final id in _visibleSendableIds) {
+        if (_selectedForTemplate.length >= _maxTemplateBatch) break;
+        _selectedForTemplate.add(id);
+      }
+    });
+  }
+
   Future<void> _sendTemplateToSelected() async {
     if (_selectedForTemplate.isEmpty || _sendingTemplate) return;
     final ids = _selectedForTemplate.toList();
@@ -2574,14 +2596,28 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                   const SizedBox(height: 8),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        _query.isEmpty
-                            ? 'Showing ${_rows.length} of $_totalCount contacts${_rows.length < _totalCount ? ' — search to narrow down' : ''}'
-                            : 'Showing ${_rows.length} search result${_rows.length == 1 ? '' : 's'}',
-                        style: const TextStyle(color: textMuted, fontSize: 12),
-                      ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _query.isEmpty
+                                ? 'Showing ${_rows.length} of $_totalCount contacts${_rows.length < _totalCount ? ' — search to narrow down' : ''}'
+                                : 'Showing ${_rows.length} search result${_rows.length == 1 ? '' : 's'}',
+                            style: const TextStyle(color: textMuted, fontSize: 12),
+                          ),
+                        ),
+                        if (_visibleSendableIds.any((id) => !_selectedForTemplate.contains(id)))
+                          TextButton(
+                            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                            onPressed: _selectAllVisibleSendable,
+                            child: Text(
+                              _selectedForTemplate.isEmpty
+                                  ? 'Select all (max $_maxTemplateBatch)'
+                                  : 'Select more (max $_maxTemplateBatch)',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                   if (_foundElsewhereCustomer != null)
