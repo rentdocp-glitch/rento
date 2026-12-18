@@ -115,7 +115,20 @@ export async function bulkCreateAcquisitionContactsAction(
     .insert(payload, { count: "exact" });
 
   if (insertErr) {
-    result.errors.push("Insert fail hua: " + insertErr.message);
+    // 18 Dec 2026: acquisition_contacts.phone_digits now has a DB-level
+    // unique constraint (owner found 40 numbers duplicated 3x each, risking
+    // repeat WhatsApp sends to the same person). The dedup check above
+    // already catches almost everything, but a number added from another
+    // device in the same moment can still race past it — show a clear
+    // message in that rare case instead of the raw Postgres error. The
+    // whole batch insert is atomic: nothing from this batch was added.
+    if (insertErr.message.includes("acquisition_contacts_phone_digits_unique") || insertErr.message.includes("duplicate key")) {
+      result.errors.push(
+        "Is batch mein koi number already CRM mein aa chuka hai (shaayad kisi aur device se, isi waqt) — poora batch cancel ho gaya, kuch insert nahi hua. Dobara upload try karein."
+      );
+    } else {
+      result.errors.push("Insert fail hua: " + insertErr.message);
+    }
     return result;
   }
 
