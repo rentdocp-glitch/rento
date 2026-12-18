@@ -13,10 +13,30 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { formatDateDMY } from "@/lib/utils";
 import type { AcquisitionStatus } from "@/types/database";
 import { sendWhatsappTemplateAction } from "@/app/(app)/acquisition/actions";
 import { MessageCircle } from "lucide-react";
+
+// Both templates the Edge Function (ALLOWED_TEMPLATES in
+// supabase/functions/whatsapp-send-template/index.ts) is allowed to send —
+// same two the mobile app's Acquisition screen already lets staff pick
+// between. 18 Dec 2026: owner asked for the cheaper Utility template to be
+// the default here too (web CRM had been silently sending the pricier
+// Marketing one with no way to change it), so a ~5x-10x cheaper send is the
+// default and Marketing needs a deliberate switch.
+const TEMPLATE_OPTIONS: { value: string; label: string }[] = [
+  { value: "rent_agreement_service_info_v4_mr", label: "Rent Agreement Reminder (Utility — sasta)" },
+  { value: "flat_rented_check_mr", label: "Flat Rented? (Marketing — mehenga)" },
+];
+const DEFAULT_TEMPLATE = "rent_agreement_service_info_v4_mr";
 
 type ContactRow = {
   id: string;
@@ -49,6 +69,7 @@ const SENDABLE_STATUSES: AcquisitionStatus[] = ["Daily Data", "New Data"];
 
 export function AcquisitionTable({ contacts }: { contacts: ContactRow[] }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [template, setTemplate] = useState<string>(DEFAULT_TEMPLATE);
   const [isPending, startTransition] = useTransition();
 
   const sendableIds = contacts.filter((c) => SENDABLE_STATUSES.includes(c.acquisition_status)).map((c) => c.id);
@@ -73,7 +94,7 @@ export function AcquisitionTable({ contacts }: { contacts: ContactRow[] }) {
       return;
     }
     startTransition(async () => {
-      const result = await sendWhatsappTemplateAction(ids);
+      const result = await sendWhatsappTemplateAction(ids, template);
       if (result.error) {
         toast.error(result.error);
         return;
@@ -87,14 +108,28 @@ export function AcquisitionTable({ contacts }: { contacts: ContactRow[] }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-gray-500">
           {selected.size > 0 ? `${selected.size} selected` : "Template bhejne ke liye contacts select karein"}
         </p>
-        <Button size="sm" onClick={handleSend} disabled={selected.size === 0 || isPending}>
-          <MessageCircle className="mr-1.5 h-4 w-4" />
-          {isPending ? "Sending..." : `Send WhatsApp Template (${selected.size})`}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Select value={template} onValueChange={setTemplate}>
+            <SelectTrigger className="h-9 w-[270px] text-xs">
+              <SelectValue placeholder="Template chunein" />
+            </SelectTrigger>
+            <SelectContent>
+              {TEMPLATE_OPTIONS.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button size="sm" onClick={handleSend} disabled={selected.size === 0 || isPending}>
+            <MessageCircle className="mr-1.5 h-4 w-4" />
+            {isPending ? "Sending..." : `Send WhatsApp Template (${selected.size})`}
+          </Button>
+        </div>
       </div>
 
       <Table>

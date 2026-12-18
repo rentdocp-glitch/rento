@@ -153,12 +153,21 @@ export interface SendTemplateResult {
   error?: string;
 }
 
-// Triggers the `flat_rented_check_mr` WhatsApp template (WABA "Easy Deals",
-// number 9637377179) for the given acquisition_contacts rows, via the
+// Triggers an approved WhatsApp template (WABA "Easy Deals", number
+// 9637377179) for the given acquisition_contacts rows, via the
 // whatsapp-send-template Edge Function. Returns 503 (as `error`) until the
 // owner adds the WHATSAPP_TEMPLATE_ACCESS_TOKEN / WHATSAPP_TEMPLATE_PHONE_NUMBER_ID
 // secrets in Supabase — see that function's own header comment.
-export async function sendWhatsappTemplateAction(contactIds: string[]): Promise<SendTemplateResult> {
+//
+// `template` lets the caller pick which approved template to send (18 Dec
+// 2026: web UI got the same template dropdown the mobile app already had) —
+// the Edge Function's own ALLOWED_TEMPLATES list is the source of truth for
+// which names are valid; omit it to keep the original flat_rented_check_mr
+// default.
+export async function sendWhatsappTemplateAction(
+  contactIds: string[],
+  template?: string
+): Promise<SendTemplateResult> {
   if (!contactIds || contactIds.length === 0) {
     return { sent: 0, failed: 0, skipped: 0, details: [], error: "Koi contact select nahi kiya gaya." };
   }
@@ -174,7 +183,7 @@ export async function sendWhatsappTemplateAction(contactIds: string[]): Promise<
 
   const supabase = await createClient();
   const { data, error } = await supabase.functions.invoke("whatsapp-send-template", {
-    body: { contact_ids: contactIds },
+    body: { contact_ids: contactIds, ...(template ? { template } : {}) },
   });
 
   if (error) {
