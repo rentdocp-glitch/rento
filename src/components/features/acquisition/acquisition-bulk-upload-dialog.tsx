@@ -172,16 +172,33 @@ export function AcquisitionBulkUploadDialog() {
     }
     setPending(true);
     setResult(null);
-    const res = await bulkCreateAcquisitionContactsAction(rows);
-    setPending(false);
-    setResult(res);
+    try {
+      // 18 Dec 2026 fix: previously this call had no try/catch, so a
+      // network hiccup or server error left the button stuck on
+      // "Uploading..." forever (setPending(false) was never reached,
+      // since an exception skips every line after the await). Now any
+      // failure is caught, surfaced as a toast, and the button always
+      // comes back to "Upload".
+      const res = await bulkCreateAcquisitionContactsAction(rows);
+      setResult(res);
 
-    if (res.added > 0) {
-      toast.success(`${res.added} contact(s) add ho gaye (status: Daily Data)`);
-      router.refresh();
-    }
-    if (res.skipped > 0) {
-      toast.error(`${res.skipped} row skip hui — neeche details dekhein`);
+      if (res.added > 0) {
+        toast.success(`${res.added} contact(s) add ho gaye (status: Daily Data)`);
+        router.refresh();
+      }
+      if (res.skipped > 0) {
+        toast.error(`${res.skipped} row skip hui — neeche details dekhein`);
+      }
+      if (res.added === 0 && res.skipped === 0 && res.errors.length > 0) {
+        toast.error(res.errors[0]);
+      }
+    } catch (err) {
+      toast.error(
+        "Upload fail hua (network ya server error) — dobara try karein. Agar phir bhi na ho to kam rows ke chhote batch mein try karein."
+      );
+      setResult({ added: 0, skipped: rows.length, errors: [String(err instanceof Error ? err.message : err)] });
+    } finally {
+      setPending(false);
     }
   }
 
