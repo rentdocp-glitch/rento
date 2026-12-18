@@ -1848,7 +1848,11 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   bool _loading = true;
   String _query = '';
   String _statusFilter = 'Daily Data';
-  String _localityFilter = 'All';
+  // Multi-area locality filter (18 Dec 2026 request): empty set = no
+  // locality filter applied ("All"). Previously a single-select dropdown
+  // (_localityFilter); kept _localities (the full sorted list of distinct
+  // localities found in the data, used to populate the picker) unchanged.
+  final Set<String> _localityFilters = {};
   List<String> _localities = ['All'];
   Timer? _debounce;
   final TextEditingController _searchCtrl = TextEditingController();
@@ -2045,6 +2049,83 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
     }
   }
 
+  /// Multi-select area/locality picker (18 Dec 2026 request) — a searchable
+  /// checkbox list so the owner can target several areas in one filtered
+  /// batch (e.g. Hinjawadi + Wakad + Baner together) instead of one at a
+  /// time. Edits a working copy and only applies + reloads on "Apply", so
+  /// backing out of the dialog (tap outside / back button) doesn't change
+  /// anything.
+  Future<void> _openLocalityPicker() async {
+    final working = Set<String>.from(_localityFilters);
+    String search = '';
+    final result = await showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialogState) {
+        final options = _localities.where((l) => l != 'All' && (search.isEmpty || l.toLowerCase().contains(search.toLowerCase()))).toList();
+        return AlertDialog(
+          title: const Text('Select areas'),
+          content: SizedBox(
+            width: double.maxFinite,
+            height: 420,
+            child: Column(
+              children: [
+                TextField(
+                  decoration: const InputDecoration(hintText: 'Search area', prefixIcon: Icon(Icons.search), isDense: true),
+                  onChanged: (v) => setDialogState(() => search = v),
+                ),
+                const SizedBox(height: 8),
+                if (working.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      onPressed: () => setDialogState(() => working.clear()),
+                      child: Text('Clear all (${working.length} selected)'),
+                    ),
+                  ),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: options.length,
+                    itemBuilder: (ctx, i) {
+                      final l = options[i];
+                      final checked = working.contains(l);
+                      return CheckboxListTile(
+                        dense: true,
+                        title: Text(l),
+                        value: checked,
+                        onChanged: (v) => setDialogState(() {
+                          if (v == true) {
+                            working.add(l);
+                          } else {
+                            working.remove(l);
+                          }
+                        }),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, working),
+              child: Text(working.isEmpty ? 'Apply (All areas)' : 'Apply (${working.length})'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (result != null) {
+      setState(() {
+        _localityFilters
+          ..clear()
+          ..addAll(result);
+      });
+      _load();
+    }
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -2082,9 +2163,10 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
         builder = builder.eq('acquisition_status', _statusFilter);
         countFilter = countFilter.eq('acquisition_status', _statusFilter);
       }
-      if (_localityFilter != 'All') {
-        builder = builder.eq('locality', _localityFilter);
-        countFilter = countFilter.eq('locality', _localityFilter);
+      if (_localityFilters.isNotEmpty) {
+        final list = _localityFilters.toList();
+        builder = builder.inFilter('locality', list);
+        countFilter = countFilter.inFilter('locality', list);
       }
       final q = _query.trim();
       if (q.isNotEmpty) {
@@ -2435,17 +2517,52 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                   const SizedBox(height: 8),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: DropdownButtonFormField<String>(
-                      value: _localities.contains(_localityFilter) ? _localityFilter : 'All',
-                      decoration: const InputDecoration(labelText: 'Area / Locality', isDense: true, border: OutlineInputBorder()),
-                      items: _localities.map((l) => DropdownMenuItem(value: l, child: Text(l))).toList(),
-                      onChanged: (v) {
-                        if (v == null) return;
-                        setState(() => _localityFilter = v);
-                        _load();
-                      },
+                    child: InkWell(
+                      onTap: _openLocalityPicker,
+                      child: InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: 'Area / Locality',
+                          isDense: true,
+                          border: const OutlineInputBorder(),
+                          suffixIcon: _localityFilters.isEmpty
+                              ? const Icon(Icons.arrow_drop_down)
+                              : IconButton(
+                                  icon: const Icon(Icons.close, size: 18),
+                                  tooltip: 'Clear area filter',
+                                  onPressed: () {
+                                    setState(() => _localityFilters.clear());
+                                    _load();
+                                  },
+                                ),
+                        ),
+                        child: Text(
+                          _localityFilters.isEmpty
+                              ? 'All'
+                              : (_localityFilters.length == 1
+                                  ? _localityFilters.first
+                                  : '${_localityFilters.length} areas selected'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ),
                   ),
+                  if (_localityFilters.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _localityFilters.map((l) => Chip(
+                          label: Text(l, style: const TextStyle(fontSize: 12)),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          onDeleted: () {
+                            setState(() => _localityFilters.remove(l));
+                            _load();
+                          },
+                        )).toList(),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   FilterChipsRow(options: const ['All', ...acquisitionStatuses], selected: _messagedFilter != null ? '' : _statusFilter, onSelected: (v) {
                     setState(() {

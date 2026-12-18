@@ -40,8 +40,8 @@ android {
         applicationId = "app.netlify.rento_crm_pune.twa"
         minSdk = 23
         targetSdk = 35
-        versionCode = 900032
-        versionName = "2.12.16"
+        versionCode = 900033
+        versionName = "2.12.17"
     }
 
     signingConfigs {
