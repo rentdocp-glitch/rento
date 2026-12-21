@@ -1873,7 +1873,12 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   // "sendable" contacts (Daily Data / New Data) show a checkbox, matching
   // the web CRM's own SENDABLE_STATUSES rule.
   static const _templateSendableStatuses = ['Daily Data', 'New Data'];
-  static const _maxTemplateBatch = 50; // mirrors the web CRM's own per-send cap
+  // Raised 21 Dec 2026 (owner request, after confirming via Supabase that
+  // 488 messages sent in the last rolling 24h all succeeded with zero
+  // Meta errors — proof the WhatsApp tier has already grown past the old
+  // 250/day figure). Mirrors the `whatsapp-send-template` edge function's
+  // own MAX_BATCH, which was raised to match in the same change.
+  static const _maxTemplateBatch = 250;
   final Set<String> _selectedForTemplate = {};
   bool _sendingTemplate = false;
 
@@ -1911,8 +1916,8 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
 
   // 18 Dec 2026 request: one tap to select every sendable (Daily Data / New
   // Data, not opted-out) contact currently loaded in _rows, instead of
-  // ticking each checkbox by hand — capped at _maxTemplateBatch (50) same
-  // as a manual selection would be. Only touches contacts already visible
+  // ticking each checkbox by hand — capped at _maxTemplateBatch (250 as of
+  // 21 Dec 2026) same as a manual selection would be. Only touches contacts already visible
   // on screen (the current filter/page), never contacts outside it.
   List<String> get _visibleSendableIds => _rows
       .where((row) =>
