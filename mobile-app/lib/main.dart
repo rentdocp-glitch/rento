@@ -1645,7 +1645,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 const SizedBox(height: 10),
                 TextField(controller: locality, decoration: const InputDecoration(labelText: 'Locality', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
-                TextField(controller: address, decoration: const InputDecoration(labelText: 'Address', border: OutlineInputBorder()), maxLines: 2),
+                TextField(
+                  controller: address,
+                  decoration: const InputDecoration(labelText: 'Address', border: OutlineInputBorder()),
+                  maxLines: 2,
+                  contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering a nearby button
+                ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: type,
@@ -2444,13 +2449,22 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
               TextField(
                 controller: notesCtrl,
                 maxLines: 4,
+                // 21 Dec 2026 fix: with existing long notes (e.g. webhook-logged
+                // wamid strings) the cursor often lands near the field's bottom
+                // edge, and Android's floating "Paste / Select all" selection
+                // toolbar then renders directly on top of the Save Notes button
+                // just below — intercepting the tap so Save never fires. Hiding
+                // that toolbar (selection by drag/long-press still works; only
+                // the floating bubble menu is removed) stops it from ever
+                // covering the button.
+                contextMenuBuilder: (context, state) => const SizedBox.shrink(),
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
                   hintText: 'e.g. "Interested, 15 din mein batayenge" ya "Not interested, already done elsewhere"',
                   isDense: true,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 28),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -2922,8 +2936,13 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
               const SizedBox(height: 10),
               TextField(controller: price, decoration: const InputDecoration(labelText: 'Rent / price', border: OutlineInputBorder())),
               const SizedBox(height: 10),
-              TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks (deposit, tenure, etc.)', border: OutlineInputBorder()), maxLines: 2),
-              const SizedBox(height: 16),
+              TextField(
+                controller: remarks,
+                decoration: const InputDecoration(labelText: 'Remarks (deposit, tenure, etc.)', border: OutlineInputBorder()),
+                maxLines: 2,
+                contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering the Save button below
+              ),
+              const SizedBox(height: 28),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
@@ -3347,8 +3366,13 @@ class _LeadsScreenState extends State<LeadsScreen> {
                 const SizedBox(height: 10),
                 TextField(controller: source, decoration: const InputDecoration(labelText: 'Source (e.g. WhatsApp, Referral)', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
-                TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder()), maxLines: 2),
-                const SizedBox(height: 10),
+                TextField(
+                  controller: remarks,
+                  decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder()),
+                  maxLines: 2,
+                  contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering a nearby button
+                ),
+                const SizedBox(height: 24),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.event, size: 16),
                   label: Text(followup == null ? 'Pick follow-up date' : dfmt.format(followup!)),
@@ -6563,6 +6587,7 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
             minLines: 4,
             maxLines: 8,
             style: const TextStyle(fontSize: 13),
+            contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering the Save button below
             decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true, contentPadding: EdgeInsets.all(10)),
           ),
         ],
@@ -6610,6 +6635,7 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
                 _templateEditor('Marathi', _mrTemplateCtrl, OutreachLanguage.marathi),
                 _templateEditor('Hindi', _hiTemplateCtrl, OutreachLanguage.hindi),
                 _templateEditor('English', _enTemplateCtrl, OutreachLanguage.english),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -6792,13 +6818,14 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                 TextField(
                   controller: _faqCtrl,
                   maxLines: 10,
+                  contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering the Save button below
                   decoration: const InputDecoration(
                     border: OutlineInputBorder(),
                     hintText: 'e.g. Service areas: Narhe, Dhayari, Katraj... Documents required: Aadhaar + PAN for owner and tenant...\n'
                         'Only put verified facts here — AI will never say anything outside this text.',
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 28),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
@@ -7098,13 +7125,14 @@ class _CustomerImportScreenState extends State<CustomerImportScreen> {
           TextField(
             controller: _pasteCtrl,
             maxLines: 8,
+            contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering the button below (right after pasting, cursor sits near the field's bottom edge)
             decoration: const InputDecoration(
               labelText: 'Paste rows here (header row first)',
               border: OutlineInputBorder(),
               alignLabelWithHint: true,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 28),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
@@ -7392,9 +7420,10 @@ class _AcquisitionImportScreenState extends State<AcquisitionImportScreen> {
           TextField(
             controller: _pasteCtrl,
             maxLines: 8,
+            contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering the button below (right after pasting, cursor sits near the field's bottom edge)
             decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'Paste CSV/TSV data here, first row = column headers'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 28),
           SizedBox(
             width: double.infinity,
             child: OutlinedButton(onPressed: _parse, child: const Text('Preview & map columns')),
