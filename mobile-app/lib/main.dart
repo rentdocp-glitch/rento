@@ -2775,19 +2775,30 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
                                     message: acquisitionOutreachMessage(row, _outreachLang, _templates[_outreachLang.code]),
                                     onOpened: () async {
                                       final nowIso = DateTime.now().toIso8601String();
+                                      // 22 Dec 2026 fix: a contact who already replied (Interested /
+                                      // Not Interested / Follow-up / Converted) was silently getting
+                                      // flipped back to "Campaign Sent" whenever the owner tapped this
+                                      // WhatsApp icon to follow up with them manually -- wiping out the
+                                      // very reply the owner was trying to act on, with no trace in
+                                      // contact_notes. Only auto-advance the status for a contact who
+                                      // hasn't responded yet; for anyone who already has, just stamp
+                                      // last_contact_at so "last touched" stays accurate without
+                                      // touching their real status.
+                                      const alreadyRespondedStatuses = ['Interested', 'Not Interested', 'Follow-up', 'Converted'];
+                                      final currentStatus = row['acquisition_status']?.toString();
+                                      final shouldAdvanceStatus = !alreadyRespondedStatuses.contains(currentStatus);
                                       try {
-                                        await crm.from('acquisition_contacts').update({
-                                          'acquisition_status': 'Campaign Sent',
-                                          'last_contact_at': nowIso,
-                                        }).eq('id', row['id']);
+                                        final update = <String, dynamic>{'last_contact_at': nowIso};
+                                        if (shouldAdvanceStatus) update['acquisition_status'] = 'Campaign Sent';
+                                        await crm.from('acquisition_contacts').update(update).eq('id', row['id']);
                                         if (mounted) {
                                           setState(() {
-                                            row['acquisition_status'] = 'Campaign Sent';
+                                            if (shouldAdvanceStatus) row['acquisition_status'] = 'Campaign Sent';
                                             row['last_contact_at'] = nowIso;
                                             // If we're viewing a specific status tab (e.g. "New Data") that this
                                             // lead no longer belongs to, drop it from the visible list now --
                                             // otherwise it sits there with an updated pill but never "moves".
-                                            if (_statusFilter != 'All' && _statusFilter != 'Campaign Sent') {
+                                            if (shouldAdvanceStatus && _statusFilter != 'All' && _statusFilter != 'Campaign Sent') {
                                               _rows.removeWhere((r) => r['id'] == row['id']);
                                               if (_totalCount > 0) _totalCount--;
                                             }
