@@ -1794,9 +1794,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
 // through these, mark consent/status, and convert promising ones into a
 // real Lead + Customer once there's been a genuine conversation.
 
+// 22 Dec 2026: removed 5 unused statuses (Consent Pending, Eligible for
+// WhatsApp, Property Available, Tenant Finalized, Agreement Required) per
+// owner request -- none had ever actually been set on any contact (checked
+// live in Supabase first), they were just cluttering the "OTHER STATUS"
+// picker sheet with options nobody used.
 const acquisitionStatuses = [
-  'Daily Data', 'New Data', 'Consent Pending', 'Eligible for WhatsApp', 'Campaign Sent', 'Delivered', 'Replied',
-  'Interested', 'Property Available', 'Tenant Finalized', 'Agreement Required', 'Follow-up',
+  'Daily Data', 'New Data', 'Campaign Sent', 'Delivered', 'Replied',
+  'Interested', 'Follow-up',
   'Converted', 'Not Interested', 'Invalid Number', 'Do Not Contact',
 ];
 
