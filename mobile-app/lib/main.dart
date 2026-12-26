@@ -1870,7 +1870,14 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
   /// tile: 'today' or 'all'. Overrides _statusFilter until cleared.
   String? _messagedFilter;
   bool _submitting = false;
-  static const _pageLimit = 150;
+  // 26 Dec 2026 fix: this was 150, which silently capped "Select All" well
+  // below the intended 250-contact batch limit (_maxTemplateBatch below) --
+  // Select All can only ever pick from rows already loaded into `_rows`,
+  // and the list query below only ever fetched 150 rows at a time. Raised
+  // to match _maxTemplateBatch so a full 250-contact batch is actually
+  // loaded and selectable in one screen, as the "max 250" label already
+  // promised.
+  static const _pageLimit = 250;
 
   // Cloud-API WhatsApp template bulk-send (12/14 Dec 2026 request): lets the
   // owner pick several contacts on this same filtered list (locality +
