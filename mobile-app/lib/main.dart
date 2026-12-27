@@ -958,31 +958,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _load() async {
     try {
+      // 28 Dec 2026 fix: this used to `await` 17 Supabase round-trips one
+      // after another (14 count queries + payments + expenses + activity),
+      // so opening/refreshing the Dashboard waited for the SUM of all their
+      // latencies -- easily several seconds even on a good connection, and
+      // the single biggest reason the app as a whole felt slow, since the
+      // Dashboard is the first screen on every app open. These 17 queries
+      // are all independent (none depends on another's result), so they now
+      // run concurrently via Future.wait -- total wait time becomes roughly
+      // the SLOWEST single query instead of the sum of all of them.
       await sweepStaleDailyData();
       final todayStr = DateTime.now().toIso8601String().substring(0, 10);
       final monthStart = DateTime(DateTime.now().year, DateTime.now().month, 1).toIso8601String().substring(0, 10);
 
-      final newAcquisitionContacts = await crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'Daily Data').count(CountOption.exact);
-      final interestedReplies = await crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'Interested').count(CountOption.exact);
-      final messagedToday = await crm.from('acquisition_contacts').select('id').gte('last_contact_at', todayStr).count(CountOption.exact);
-      final messagedTotal = await crm.from('acquisition_contacts').select('id').not('last_contact_at', 'is', null).count(CountOption.exact);
-      final newLeads = await crm.from('leads').select('id').eq('status', 'New').count(CountOption.exact);
-      final followupsToday = await crm.from('leads').select('id').eq('followup_date', todayStr).count(CountOption.exact);
-      final overdueTasks = await crm.from('tasks').select('id').eq('status', 'open').lte('due_date', todayStr).count(CountOption.exact);
-      final customers = await crm.from('customers').select('id').count(CountOption.exact);
-      final totalAgreements = await crm.from('agreements').select('id').count(CountOption.exact);
-      final activeAgreements = await crm.from('agreements').select('id').neq('status', 'Cancelled').count(CountOption.exact);
-      final expiringSoon = await crm
-          .from('agreements')
-          .select('id')
-          .neq('status', 'Cancelled')
-          .lte('end_date', DateTime.now().add(const Duration(days: 30)).toIso8601String().substring(0, 10))
-          .gte('end_date', todayStr)
-          .count(CountOption.exact);
+      final results = await Future.wait([
+        crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'Daily Data').count(CountOption.exact),
+        crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'Interested').count(CountOption.exact),
+        crm.from('acquisition_contacts').select('id').gte('last_contact_at', todayStr).count(CountOption.exact),
+        crm.from('acquisition_contacts').select('id').not('last_contact_at', 'is', null).count(CountOption.exact),
+        crm.from('leads').select('id').eq('status', 'New').count(CountOption.exact),
+        crm.from('leads').select('id').eq('followup_date', todayStr).count(CountOption.exact),
+        crm.from('tasks').select('id').eq('status', 'open').lte('due_date', todayStr).count(CountOption.exact),
+        crm.from('customers').select('id').count(CountOption.exact),
+        crm.from('agreements').select('id').count(CountOption.exact),
+        crm.from('agreements').select('id').neq('status', 'Cancelled').count(CountOption.exact),
+        crm
+            .from('agreements')
+            .select('id')
+            .neq('status', 'Cancelled')
+            .lte('end_date', DateTime.now().add(const Duration(days: 30)).toIso8601String().substring(0, 10))
+            .gte('end_date', todayStr)
+            .count(CountOption.exact),
+      ]);
+      final newAcquisitionContacts = results[0];
+      final interestedReplies = results[1];
+      final messagedToday = results[2];
+      final messagedTotal = results[3];
+      final newLeads = results[4];
+      final followupsToday = results[5];
+      final overdueTasks = results[6];
+      final customers = results[7];
+      final totalAgreements = results[8];
+      final activeAgreements = results[9];
+      final expiringSoon = results[10];
 
-      final paymentsRows = await crm.from('payments').select('amount, payment_status, payment_date');
-      final expensesRows = await crm.from('expenses').select('amount, expense_date');
-      final activityRows = await crm.from('activity_logs').select('entity_type, action, description, created_at').order('created_at', ascending: false).limit(5);
+      final rowResults = await Future.wait([
+        crm.from('payments').select('amount, payment_status, payment_date'),
+        crm.from('expenses').select('amount, expense_date'),
+        crm.from('activity_logs').select('entity_type, action, description, created_at').order('created_at', ascending: false).limit(5),
+      ]);
+      final paymentsRows = rowResults[0];
+      final expensesRows = rowResults[1];
+      final activityRows = rowResults[2];
 
       double received = 0, pending = 0, totalExpenses = 0, monthReceived = 0, monthExpenses = 0;
       for (final r in List<Map<String, dynamic>>.from(paymentsRows)) {
@@ -5540,7 +5567,13 @@ class _MoreScreenState extends State<MoreScreen> {
           tile(Icons.task_alt, 'Tasks', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
           tile(Icons.payments, 'Payments', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PaymentsScreen()))),
           tile(Icons.receipt_long, 'Expenses', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExpensesScreen()))),
-          tile(Icons.badge, 'Staff', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StaffScreen()))),
+          // 28 Dec 2026: owner said he's a single-person user and wants
+          // unwanted features off the menu for a simpler workflow -- Staff
+          // management is the clearest single-person-irrelevant one (it's
+          // for assigning/managing other team members' logins), so hidden
+          // here first as the safest, most obvious pick. The screen and its
+          // code are untouched, just not reachable from this menu -- easy to
+          // bring back with one line if ever needed.
           tile(Icons.folder_shared, 'Documents / KYC', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerPickerScreen()))),
           tile(Icons.bar_chart, 'Reports', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()))),
           tile(Icons.chat_bubble_outline, 'WhatsApp Settings', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WhatsAppSettingsScreen()))),
