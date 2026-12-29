@@ -827,7 +827,15 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(child: _screens[_index]),
+      // 30 Dec 2026: owner said the app feels slow and every tab reloads
+      // from scratch on every tap. The cause: swapping `_screens[_index]`
+      // directly makes Flutter throw away the old tab's screen (and its
+      // Supabase data) and rebuild the new one from zero, every single
+      // time -- even going back to a tab you were just on. IndexedStack
+      // keeps all 5 tab screens alive in the tree (just hides the ones
+      // not showing), so once a tab has loaded once, switching to it
+      // again is instant -- no network call, no spinner, no rebuild.
+      body: SafeArea(child: IndexedStack(index: _index, children: _screens)),
       bottomNavigationBar: NavigationBarTheme(
         data: NavigationBarThemeData(
           height: 66,
@@ -856,6 +864,20 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
   }
+}
+
+/// 30 Dec 2026: owner wants screens that are opened "bar bar" (Calculator
+/// especially) to pop open on a single tap with zero felt delay, like a
+/// native phone app -- not even the normal ~300ms slide-in animation.
+/// A plain Navigator.push(MaterialPageRoute(...)) always plays that
+/// slide transition; this route has zero transition duration, so the
+/// screen is simply there the instant you tap, no animation to wait out.
+Route<T> instantRoute<T>(Widget child) {
+  return PageRouteBuilder<T>(
+    pageBuilder: (_, __, ___) => child,
+    transitionDuration: Duration.zero,
+    reverseTransitionDuration: Duration.zero,
+  );
 }
 
 AppBar topBar(String title, {List<Widget>? actions}) {
@@ -1135,19 +1157,19 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
                   icon: Icons.event_available_outlined,
                   label: 'Follow-ups',
                   color: const Color(0xFF7C3AED),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen(initialStatusFilter: 'Follow-up'))),
+                  onTap: () => Navigator.push(context, instantRoute(const LeadsScreen(initialStatusFilter: 'Follow-up'))),
                 ),
                 QuickActionButton(
                   icon: Icons.hourglass_bottom,
                   label: 'Expiring',
                   color: warningAmber,
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen(initialFilter: 'Expiring Soon'))),
+                  onTap: () => Navigator.push(context, instantRoute(const AgreementsScreen(initialFilter: 'Expiring Soon'))),
                 ),
                 QuickActionButton(
                   icon: Icons.calculate_outlined,
                   label: 'Calculator',
                   color: const Color(0xFF0D9488),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen())),
+                  onTap: () => Navigator.push(context, instantRoute(const FeeCalculatorScreen())),
                 ),
               ],
             ),
@@ -1493,7 +1515,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               const SizedBox(width: 14),
                               QuickActionButton(icon: Icons.contact_page, label: 'Acquisition', color: const Color(0xFFDB2777), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
                               const SizedBox(width: 14),
-                              QuickActionButton(icon: Icons.calculate_outlined, label: 'Calculator', color: const Color(0xFF0D9488), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen()))),
+                              QuickActionButton(icon: Icons.calculate_outlined, label: 'Calculator', color: const Color(0xFF0D9488), onTap: () => Navigator.push(context, instantRoute(const FeeCalculatorScreen()))),
                             ],
                           ),
                         ),
@@ -1599,7 +1621,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         const SizedBox(height: 22),
                         InkWell(
                           borderRadius: BorderRadius.circular(16),
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen())),
+                          onTap: () => Navigator.push(context, instantRoute(const FeeCalculatorScreen())),
                           child: Container(
                             padding: const EdgeInsets.all(14),
                             decoration: BoxDecoration(
@@ -6059,7 +6081,7 @@ class _MoreScreenState extends State<MoreScreen> {
       body: ListView(
         padding: const EdgeInsets.only(top: 12, bottom: 24),
         children: [
-          tile(Icons.calculate_outlined, 'Fee Calculator', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen()))),
+          tile(Icons.calculate_outlined, 'Fee Calculator', () => Navigator.push(context, instantRoute(const FeeCalculatorScreen()))),
           tile(Icons.apartment_outlined, 'Properties', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PropertiesScreen()))),
           tile(Icons.contacts_outlined, 'Acquisition Contacts', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AcquisitionScreen()))),
           tile(Icons.task_alt, 'Tasks', () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TasksScreen()))),
