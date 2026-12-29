@@ -952,6 +952,15 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
   String _decision = 'Follow-up'; // matches existing leadStatuses values exactly
   DateTime? _followupDate;
   TimeOfDay? _followupTime;
+  // 30 Dec 2026: owner asked to also capture the Agreement Date + Tenure
+  // right here when a lead actually becomes a paid customer -- both
+  // optional, so a plain follow-up/closed lead still saves in one tap.
+  // When filled, an agreement row is created alongside the lead/customer
+  // so it shows up in renewal/expiry tracking (end date = agreement date
+  // + tenure, same formula used everywhere else in the app).
+  bool _showAgreementFields = false;
+  DateTime? _agreementDate;
+  final _tenureMonths = TextEditingController();
   bool _saving = false;
   List<Map<String, dynamic>> _recent = [];
   bool _loadingRecent = true;
@@ -966,6 +975,7 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
   void dispose() {
     _name.dispose();
     _mobile.dispose();
+    _tenureMonths.dispose();
     super.dispose();
   }
 
@@ -1004,6 +1014,17 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
       helpText: 'Follow-up kis time par?',
     );
     if (picked != null) setState(() => _followupTime = picked);
+  }
+
+  Future<void> _pickAgreementDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _agreementDate ?? DateTime.now(),
+      firstDate: DateTime(2015),
+      lastDate: DateTime(2100),
+      helpText: 'Agreement date chunein',
+    );
+    if (picked != null) setState(() => _agreementDate = picked);
   }
 
   Future<void> _save() async {
@@ -1050,14 +1071,39 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
       }
       await crm.from('leads').insert(payload);
 
+      // Agreement date / tenure (both optional) -- when given, this lead is
+      // actually a paid customer, so record it as an agreement too, the
+      // same way the rest of the app computes an end date (start + tenure
+      // months), so it shows up in renewal/expiry tracking automatically.
+      if (_agreementDate != null) {
+        final months = int.tryParse(_tenureMonths.text.trim());
+        final endDate = months != null && months > 0 ? computeAgreementEndDate(_agreementDate!, months) : null;
+        // duration_months/end_date are sent explicitly as null when no
+        // tenure was typed, rather than left out -- leaving them out would
+        // let the table's own default (11 months) silently apply, which
+        // would fabricate a tenure/end date the owner never entered.
+        await crm.from('agreements').insert({
+          'tenant_id': customer['id'],
+          'agreement_type': 'Leave and License',
+          'start_date': DateTime(_agreementDate!.year, _agreementDate!.month, _agreementDate!.day).toIso8601String().substring(0, 10),
+          'duration_months': (months != null && months > 0) ? months : null,
+          'end_date': endDate?.toIso8601String().substring(0, 10),
+          'status': 'Agreement Completed',
+          'notes': 'Added via Quick Add Home screen',
+        });
+      }
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Lead save ho gaya: $name'), backgroundColor: successGreen));
       _name.clear();
       _mobile.clear();
+      _tenureMonths.clear();
       setState(() {
         _decision = 'Follow-up';
         _followupDate = null;
         _followupTime = null;
+        _agreementDate = null;
+        _showAgreementFields = false;
       });
       _loadRecent();
     } catch (e) {
@@ -1131,6 +1177,40 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
                       icon: const Icon(Icons.access_time, size: 16),
                       label: Text(_followupTime == null ? 'Time chunein' : _followupTime!.format(context)),
                       onPressed: _pickTime,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
+            InkWell(
+              onTap: () => setState(() => _showAgreementFields = !_showAgreementFields),
+              child: Row(
+                children: [
+                  Icon(_showAgreementFields ? Icons.expand_less : Icons.expand_more, size: 20, color: textMuted),
+                  const SizedBox(width: 4),
+                  const Text('Agreement ho gaya hai? (optional)', style: TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+            if (_showAgreementFields) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.event_available, size: 16),
+                      label: Text(_agreementDate == null ? 'Agreement date' : dfmt.format(_agreementDate!)),
+                      onPressed: _pickAgreementDate,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _tenureMonths,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(labelText: 'Tenure (months)', border: OutlineInputBorder(), isDense: true),
                     ),
                   ),
                 ],
@@ -3861,12 +3941,93 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
   String _query = '';
   String _filter = 'All';
   bool _submitting = false;
+  // 30 Dec 2026: owner asked for a way to check, by month+year, whose
+  // agreement has ended (tenure -> end_date). Both null = no date filter.
+  int? _endMonth;
+  int? _endYear;
 
   @override
   void initState() {
     super.initState();
     if (widget.initialFilter != null) _filter = widget.initialFilter!;
     _load();
+  }
+
+  Future<void> _pickEndMonthYear() async {
+    int selMonth = _endMonth ?? DateTime.now().month;
+    int selYear = _endYear ?? DateTime.now().year;
+    final years = List<int>.generate(9, (i) => DateTime.now().year - 2 + i);
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Kis Month/Year mein khatam hua?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: selMonth,
+                      decoration: const InputDecoration(labelText: 'Month', border: OutlineInputBorder(), isDense: true),
+                      items: List.generate(12, (i) => i + 1)
+                          .map((m) => DropdownMenuItem(value: m, child: Text(DateFormat('MMMM').format(DateTime(2020, m)))))
+                          .toList(),
+                      onChanged: (v) => setSheet(() => selMonth = v ?? selMonth),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<int>(
+                      value: selYear,
+                      decoration: const InputDecoration(labelText: 'Year', border: OutlineInputBorder(), isDense: true),
+                      items: years.map((y) => DropdownMenuItem(value: y, child: Text('$y'))).toList(),
+                      onChanged: (v) => setSheet(() => selYear = v ?? selYear),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Clear Filter'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Apply'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (result == true) {
+      setState(() {
+        _endMonth = selMonth;
+        _endYear = selYear;
+      });
+    } else if (result == false) {
+      setState(() {
+        _endMonth = null;
+        _endYear = null;
+      });
+    }
   }
 
   bool _isExpiringSoon(Map<String, dynamic> a) {
@@ -3892,6 +4053,10 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
         case 'Cancelled':
           if (status != 'Cancelled') return false;
           break;
+      }
+      if (_endMonth != null && _endYear != null) {
+        final end = a['end_date'] == null ? null : DateTime.tryParse(a['end_date'].toString());
+        if (end == null || end.month != _endMonth || end.year != _endYear) return false;
       }
       if (_query.isEmpty) return true;
       final q = _query.toLowerCase();
@@ -4117,6 +4282,24 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                   AppSearchField(hint: 'Search agreement number', onChanged: (v) => setState(() => _query = v)),
                   const SizedBox(height: 8),
                   FilterChipsRow(options: const ['All', 'Active', 'Expiring Soon', 'Completed', 'Cancelled'], selected: _filter, onSelected: (v) => setState(() => _filter = v)),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: _pickEndMonthYear,
+                        icon: const Icon(Icons.event_busy, size: 16),
+                        label: Text(
+                          (_endMonth != null && _endYear != null)
+                              ? 'Khatam: ${DateFormat('MMMM yyyy').format(DateTime(_endYear!, _endMonth!))}  ✕'
+                              : 'Khatam hone ka Month/Year chunein',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                        style: OutlinedButton.styleFrom(foregroundColor: textDark, side: const BorderSide(color: cardBorder)),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Expanded(
                     child: visible.isEmpty
