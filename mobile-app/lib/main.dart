@@ -3713,12 +3713,18 @@ class _LeadsScreenState extends State<LeadsScreen> {
     }
   }
 
+  // 30 Dec 2026: simplified per owner's "ye bahot confusing lagta hai" feedback.
+  // Was 4 fields including a follow-up date picker that duplicated the one
+  // already asked in _changeStatus (two places setting the same date was
+  // the actual source of confusion) -- down to 3 fields, Owner/Tenant as
+  // simple chips (matches the Home screen's style) instead of a dropdown,
+  // and no date field here: a Follow-up's date/time is set only once, when
+  // its status is actually changed to Follow-up.
   Future<void> _leadSheet({Map<String, dynamic>? existing}) async {
     if (_submitting) return;
     String leadType = existing?['lead_type']?.toString() ?? 'tenant';
     final remarks = TextEditingController(text: existing?['remarks']?.toString() ?? '');
     final source = TextEditingController(text: existing?['source']?.toString() ?? '');
-    DateTime? followup = existing?['followup_date'] != null ? DateTime.tryParse(existing!['followup_date'].toString()) : null;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -3731,30 +3737,38 @@ class _LeadsScreenState extends State<LeadsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(existing == null ? 'Add Lead' : 'Edit Lead', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: leadType,
-                  decoration: const InputDecoration(labelText: 'Lead type', border: OutlineInputBorder()),
-                  items: const [DropdownMenuItem(value: 'owner', child: Text('Owner')), DropdownMenuItem(value: 'tenant', child: Text('Tenant'))],
-                  onChanged: (v) => setSheet(() => leadType = v ?? 'tenant'),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: Center(child: Text('Tenant'))),
+                        selected: leadType == 'tenant',
+                        showCheckmark: false,
+                        selectedColor: brandBlue.withOpacity(0.18),
+                        onSelected: (_) => setSheet(() => leadType = 'tenant'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: Center(child: Text('Owner'))),
+                        selected: leadType == 'owner',
+                        showCheckmark: false,
+                        selectedColor: brandBlue.withOpacity(0.18),
+                        onSelected: (_) => setSheet(() => leadType = 'owner'),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextField(controller: source, decoration: const InputDecoration(labelText: 'Source (e.g. WhatsApp, Referral)', border: OutlineInputBorder())),
+                const SizedBox(height: 14),
+                TextField(controller: source, decoration: const InputDecoration(labelText: 'Source (optional, e.g. WhatsApp, Referral)', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 TextField(
                   controller: remarks,
-                  decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(labelText: 'Remarks (optional)', border: OutlineInputBorder()),
                   maxLines: 2,
                   contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering a nearby button
-                ),
-                const SizedBox(height: 24),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.event, size: 16),
-                  label: Text(followup == null ? 'Pick follow-up date' : dfmt.format(followup!)),
-                  onPressed: () async {
-                    final picked = await showDatePicker(context: ctx, initialDate: followup ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
-                    if (picked != null) setSheet(() => followup = picked);
-                  },
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
@@ -3773,7 +3787,6 @@ class _LeadsScreenState extends State<LeadsScreen> {
         'lead_type': leadType,
         'source': source.text.trim(),
         'remarks': remarks.text.trim(),
-        'followup_date': followup?.toIso8601String().substring(0, 10),
       };
       _submitting = true;
       try {
@@ -3815,22 +3828,37 @@ class _LeadsScreenState extends State<LeadsScreen> {
     );
     if (chosen != null && chosen != lead['status']) {
       final payload = <String, dynamic>{'status': chosen};
-      // "Follow-up" without a date is useless — the owner can't tell WHICH
-      // lead to call and WHEN. Ask for the date right here, same screen,
-      // and only save once a date is picked (cancelling the date picker
+      // "Follow-up" without a date+time is useless — the owner can't tell
+      // WHICH lead to call and WHEN. Ask for both right here, same screen
+      // (same two-step flow as the Home quick-add screen, for consistency),
+      // and only save once both are picked -- cancelling either picker
       // cancels the whole status change, rather than silently saving
-      // "Follow-up" with no date).
+      // "Follow-up" with no date/time.
       if (chosen == 'Follow-up') {
         final existingDate = lead['followup_date'] != null ? DateTime.tryParse(lead['followup_date'].toString()) : null;
-        final picked = await showDatePicker(
+        final pickedDate = await showDatePicker(
           context: context,
           initialDate: existingDate ?? DateTime.now(),
           firstDate: DateTime(2020),
           lastDate: DateTime(2100),
           helpText: 'Follow-up kab lena hai?',
         );
-        if (picked == null) return;
-        payload['followup_date'] = picked.toIso8601String().substring(0, 10);
+        if (pickedDate == null) return;
+        if (!context.mounted) return;
+        final existingTimeStr = lead['followup_time']?.toString();
+        TimeOfDay? existingTime;
+        if (existingTimeStr != null && existingTimeStr.length >= 5) {
+          final parts = existingTimeStr.split(':');
+          existingTime = TimeOfDay(hour: int.tryParse(parts[0]) ?? 10, minute: int.tryParse(parts[1]) ?? 0);
+        }
+        final pickedTime = await showTimePicker(
+          context: context,
+          initialTime: existingTime ?? TimeOfDay.now(),
+          helpText: 'Follow-up kis time par?',
+        );
+        if (pickedTime == null) return;
+        payload['followup_date'] = pickedDate.toIso8601String().substring(0, 10);
+        payload['followup_time'] = '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}:00';
       }
       try {
         await crm.from('leads').update(payload).eq('id', lead['id']);
@@ -3890,16 +3918,28 @@ class _LeadsScreenState extends State<LeadsScreen> {
                               final l = visible[i];
                               final typeLabel = (l['lead_type']?.toString() ?? '').isEmpty ? '' : l['lead_type'].toString()[0].toUpperCase() + l['lead_type'].toString().substring(1);
                               final linkedCustomer = l['customer'] as Map<String, dynamic>?;
+                              // 30 Dec 2026: lead the row with the customer's actual name
+                              // (what the owner looks for) instead of "Tenant · No source",
+                              // which read as jargon with no way to tell leads apart.
+                              final customerName = linkedCustomer?['full_name']?.toString();
+                              final title = (customerName != null && customerName.trim().isNotEmpty)
+                                  ? customerName
+                                  : (typeLabel.isEmpty ? 'Lead' : typeLabel);
                               // Show WHEN this lead needs a follow-up right in the list row —
                               // so the owner can see "konse lead ka kab follow-up lena hai"
                               // without opening each one.
                               final followupDate = l['followup_date'] != null ? DateTime.tryParse(l['followup_date'].toString()) : null;
-                              final followupLine = (l['status'] == 'Follow-up' && followupDate != null) ? 'Follow-up: ${dfmt.format(followupDate)}' : null;
+                              final followupTimeStr = l['followup_time']?.toString();
+                              final followupLine = (l['status'] == 'Follow-up' && followupDate != null)
+                                  ? 'Follow-up: ${dfmt.format(followupDate)}${followupTimeStr != null && followupTimeStr.length >= 5 ? ' \u00b7 ${followupTimeStr.substring(0, 5)}' : ''}'
+                                  : null;
+                              final mobileLine = linkedCustomer?['mobile']?.toString();
+                              final sourceLine = (customerName != null && customerName.trim().isNotEmpty) ? l['source']?.toString() : null;
                               final remarksLine = l['remarks']?.toString();
-                              final subtitleLine = [followupLine, remarksLine].where((s) => s != null && s.isNotEmpty).join(' · ');
+                              final subtitleLine = [mobileLine, followupLine, sourceLine, remarksLine].where((s) => s != null && s.isNotEmpty).join(' · ');
                               return ListRowCard(
-                                leading: InitialAvatar(text: l['source']?.toString() ?? typeLabel, color: brandBlue),
-                                title: '$typeLabel · ${l['source'] ?? 'No source'}',
+                                leading: InitialAvatar(text: title, color: brandBlue),
+                                title: title,
                                 subtitle: subtitleLine.isEmpty ? null : subtitleLine,
                                 onTap: () => _leadSheet(existing: l),
                                 trailingTop: GestureDetector(onTap: () => _changeStatus(l), child: StatusPill(l['status']?.toString() ?? '')),
