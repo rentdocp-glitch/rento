@@ -3283,7 +3283,7 @@ class _OutreachQueueScreenState extends State<OutreachQueueScreen> {
                                           }
                                           final result = await openWhatsAppChat(recipientPhone: phone, message: acquisitionOutreachMessage(row, _outreachLang, _templates[_outreachLang.code]));
                                           if (result == WhatsAppOpenResult.failed || result == WhatsAppOpenResult.invalidNumber) {
-                                            if (mounted) _showError(context, 'Could not open WhatsApp for this number.');
+                                            if (context.mounted) _showError(context, 'Could not open WhatsApp for this number.');
                                             return;
                                           }
                                           _setStatusAndAdvance('Campaign Sent');
@@ -3497,6 +3497,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
       // "Follow-up" with no date).
       if (chosen == 'Follow-up') {
         final existingDate = lead['followup_date'] != null ? DateTime.tryParse(lead['followup_date'].toString()) : null;
+        if (!mounted) return;
         final picked = await showDatePicker(
           context: context,
           initialDate: existingDate ?? DateTime.now(),
