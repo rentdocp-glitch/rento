@@ -817,7 +817,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   final _screens = const [
-    DashboardScreen(),
+    QuickLeadHomeScreen(),
     CustomersScreen(),
     LeadsScreen(),
     AgreementsScreen(),
@@ -928,6 +928,251 @@ class RecordMenu extends StatelessWidget {
         PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('Edit')])),
         PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete, size: 18, color: Colors.red), SizedBox(width: 8), Text('Delete', style: TextStyle(color: Colors.red))])),
       ],
+    );
+  }
+}
+
+// ---------------- QUICK ADD HOME (simple lead capture) ----------------
+// 30 Dec 2026: owner said the old stats Dashboard as the Home tab wasn't
+// actually getting used day-to-day -- what he needs most, every single
+// call, is to save a lead's name + mobile in one screen and immediately
+// say whether it needs a Follow-up (date + time) or is Closed, with no
+// other fields to fill in. This becomes the new Home tab; DashboardScreen
+// below is kept as-is (unused for now) rather than deleted, in case the
+// analytics view is wanted back behind another entry point later.
+class QuickLeadHomeScreen extends StatefulWidget {
+  const QuickLeadHomeScreen({super.key});
+  @override
+  State<QuickLeadHomeScreen> createState() => _QuickLeadHomeScreenState();
+}
+
+class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
+  final _name = TextEditingController();
+  final _mobile = TextEditingController();
+  String _decision = 'Follow-up'; // matches existing leadStatuses values exactly
+  DateTime? _followupDate;
+  TimeOfDay? _followupTime;
+  bool _saving = false;
+  List<Map<String, dynamic>> _recent = [];
+  bool _loadingRecent = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRecent();
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _mobile.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadRecent() async {
+    try {
+      final data = await crm
+          .from('leads')
+          .select('*, customer:customer_id(full_name, mobile, mobile_digits)')
+          .order('created_at', ascending: false)
+          .limit(15);
+      if (!mounted) return;
+      setState(() {
+        _recent = List<Map<String, dynamic>>.from(data);
+        _loadingRecent = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _loadingRecent = false);
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _followupDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      helpText: 'Follow-up kab lena hai?',
+    );
+    if (picked != null) setState(() => _followupDate = picked);
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _followupTime ?? TimeOfDay.now(),
+      helpText: 'Follow-up kis time par?',
+    );
+    if (picked != null) setState(() => _followupTime = picked);
+  }
+
+  Future<void> _save() async {
+    final name = _name.text.trim();
+    final digits = normalizedPhoneSearchTerm(_mobile.text.trim());
+    if (name.isEmpty) {
+      await _showError(context, 'Naam dalna zaroori hai');
+      return;
+    }
+    if (digits.length != 10) {
+      await _showError(context, 'Sahi 10-digit mobile number dalein');
+      return;
+    }
+    if (_decision == 'Follow-up' && (_followupDate == null || _followupTime == null)) {
+      await _showError(context, 'Follow-up ke liye date aur time dono chunein');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      // Reuse the existing customer if this mobile is already in the CRM
+      // (e.g. a past paid customer) instead of creating a duplicate record.
+      var customer = await findCustomerByPhoneDigits(digits);
+      if (customer == null) {
+        customer = await crm.from('customers').insert({
+          'full_name': name,
+          'mobile': _mobile.text.trim(),
+          'customer_type': 'tenant',
+        }).select().single();
+      } else if ((customer['full_name']?.toString().trim().isEmpty ?? true)) {
+        await crm.from('customers').update({'full_name': name}).eq('id', customer['id']);
+      }
+
+      final payload = <String, dynamic>{
+        'customer_id': customer['id'],
+        'lead_type': 'tenant',
+        'source': 'Quick Add',
+        'status': _decision,
+      };
+      if (_decision == 'Follow-up') {
+        final d = _followupDate!;
+        payload['followup_date'] = DateTime(d.year, d.month, d.day).toIso8601String().substring(0, 10);
+        payload['followup_time'] =
+            '${_followupTime!.hour.toString().padLeft(2, '0')}:${_followupTime!.minute.toString().padLeft(2, '0')}:00';
+      }
+      await crm.from('leads').insert(payload);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Lead save ho gaya: $name'), backgroundColor: successGreen));
+      _name.clear();
+      _mobile.clear();
+      setState(() {
+        _decision = 'Follow-up';
+        _followupDate = null;
+        _followupTime = null;
+      });
+      _loadRecent();
+    } catch (e) {
+      if (mounted) await _showError(context, e);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: topBar('Doorstep Rent Agreement'),
+      body: RefreshIndicator(
+        onRefresh: _loadRecent,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+          children: [
+            const Text('Naya Lead Save Karein', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Naam', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _mobile,
+              keyboardType: TextInputType.phone,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(labelText: 'Mobile Number', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: Center(child: Text('Follow-up'))),
+                    selected: _decision == 'Follow-up',
+                    selectedColor: brandBlue.withOpacity(0.18),
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _decision = 'Follow-up'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: Center(child: Text('Closed'))),
+                    selected: _decision == 'Closed',
+                    selectedColor: successGreen.withOpacity(0.18),
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _decision = 'Closed'),
+                  ),
+                ),
+              ],
+            ),
+            if (_decision == 'Follow-up') ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.event, size: 16),
+                      label: Text(_followupDate == null ? 'Date chunein' : dfmt.format(_followupDate!)),
+                      onPressed: _pickDate,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.access_time, size: 16),
+                      label: Text(_followupTime == null ? 'Time chunein' : _followupTime!.format(context)),
+                      onPressed: _pickTime,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: brandBlue),
+                onPressed: _saving ? null : _save,
+                child: _saving
+                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('Save Lead'),
+              ),
+            ),
+            const SizedBox(height: 28),
+            const Text('Recent Leads', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            if (_loadingRecent)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Center(child: CircularProgressIndicator()))
+            else if (_recent.isEmpty)
+              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('Abhi tak koi lead nahi.', style: TextStyle(color: textMuted)))
+            else
+              ..._recent.map((l) {
+                final cust = l['customer'] as Map<String, dynamic>?;
+                final followupDate = l['followup_date'] != null ? DateTime.tryParse(l['followup_date'].toString()) : null;
+                final timeStr = l['followup_time']?.toString();
+                final whenLine = (l['status'] == 'Follow-up' && followupDate != null)
+                    ? 'Follow-up: ${dfmt.format(followupDate)}${timeStr != null && timeStr.length >= 5 ? ' \u00b7 ${timeStr.substring(0, 5)}' : ''}'
+                    : null;
+                final subtitleParts = [cust?['mobile']?.toString(), whenLine].where((s) => s != null && s.isNotEmpty).cast<String>();
+                return ListRowCard(
+                  leading: InitialAvatar(text: cust?['full_name']?.toString() ?? '?', color: brandBlue),
+                  title: cust?['full_name']?.toString() ?? 'Unknown',
+                  subtitle: subtitleParts.isEmpty ? null : subtitleParts.join(' \u00b7 '),
+                  trailingTop: StatusPill(l['status']?.toString() ?? ''),
+                );
+              }),
+          ],
+        ),
+      ),
     );
   }
 }
