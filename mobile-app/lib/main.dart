@@ -972,6 +972,7 @@ class QuickLeadHomeScreen extends StatefulWidget {
 class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
   final _name = TextEditingController();
   final _mobile = TextEditingController();
+  final _location = TextEditingController();
   String _decision = 'Follow-up'; // matches existing leadStatuses values exactly
   DateTime? _followupDate;
   TimeOfDay? _followupTime;
@@ -1013,6 +1014,7 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
   void dispose() {
     _name.dispose();
     _mobile.dispose();
+    _location.dispose();
     _tenureMonths.dispose();
     super.dispose();
   }
@@ -1100,6 +1102,7 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
         'lead_type': 'tenant',
         'source': 'Quick Add',
         'status': _decision,
+        'location': _location.text.trim().isEmpty ? null : _location.text.trim(),
       };
       if (_decision == 'Follow-up') {
         final d = _followupDate!;
@@ -1135,6 +1138,7 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Lead save ho gaya: $name'), backgroundColor: successGreen));
       _name.clear();
       _mobile.clear();
+      _location.clear();
       _tenureMonths.clear();
       setState(() {
         _decision = 'Follow-up';
@@ -1211,6 +1215,16 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: const InputDecoration(labelText: 'Mobile Number', border: OutlineInputBorder()),
             ),
+            const SizedBox(height: 10),
+            // 30 Dec 2026: owner asked for a location/area field on the lead
+            // too (he covers several Pune areas -- Narhe, Dhayari, Baner,
+            // Wakad etc.) -- plain free-text, optional, so one tap saving
+            // still works when he skips it.
+            TextField(
+              controller: _location,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Location / Area (optional)', border: OutlineInputBorder()),
+            ),
             const SizedBox(height: 18),
             Row(
               children: [
@@ -1230,7 +1244,14 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
                     selected: _decision == 'Closed',
                     selectedColor: successGreen.withOpacity(0.18),
                     showCheckmark: false,
-                    onSelected: (_) => setState(() => _decision = 'Closed'),
+                    // 30 Dec 2026: owner said "Closed" means the agreement
+                    // actually happened, so the date picker should show up
+                    // the moment Closed is pressed -- not stay hidden behind
+                    // the "Agreement ho gaya hai?" toggle below.
+                    onSelected: (_) => setState(() {
+                      _decision = 'Closed';
+                      _showAgreementFields = true;
+                    }),
                   ),
                 ),
               ],
@@ -1258,16 +1279,24 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
               ),
             ],
             const SizedBox(height: 14),
-            InkWell(
-              onTap: () => setState(() => _showAgreementFields = !_showAgreementFields),
-              child: Row(
-                children: [
-                  Icon(_showAgreementFields ? Icons.expand_less : Icons.expand_more, size: 20, color: textMuted),
-                  const SizedBox(width: 4),
-                  const Text('Agreement ho gaya hai? (optional)', style: TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w600)),
-                ],
+            // 30 Dec 2026: when decision is "Closed" this is no longer an
+            // optional extra -- Closed means the agreement happened, so the
+            // date field below is shown directly and the header reads as a
+            // plain label, not a toggle. For Follow-up it stays the
+            // original tap-to-expand optional section.
+            if (_decision == 'Closed')
+              const Text('Agreement date (jis din close hua)', style: TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w700))
+            else
+              InkWell(
+                onTap: () => setState(() => _showAgreementFields = !_showAgreementFields),
+                child: Row(
+                  children: [
+                    Icon(_showAgreementFields ? Icons.expand_less : Icons.expand_more, size: 20, color: textMuted),
+                    const SizedBox(width: 4),
+                    const Text('Agreement ho gaya hai? (optional)', style: TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w600)),
+                  ],
+                ),
               ),
-            ),
             if (_showAgreementFields) ...[
               const SizedBox(height: 10),
               Row(
@@ -3801,6 +3830,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
     String leadType = existing?['lead_type']?.toString() ?? 'tenant';
     final remarks = TextEditingController(text: existing?['remarks']?.toString() ?? '');
     final source = TextEditingController(text: existing?['source']?.toString() ?? '');
+    final location = TextEditingController(text: existing?['location']?.toString() ?? '');
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -3840,6 +3870,8 @@ class _LeadsScreenState extends State<LeadsScreen> {
                 const SizedBox(height: 14),
                 TextField(controller: source, decoration: const InputDecoration(labelText: 'Source (optional, e.g. WhatsApp, Referral)', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
+                TextField(controller: location, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Location / Area (optional)', border: OutlineInputBorder())),
+                const SizedBox(height: 10),
                 TextField(
                   controller: remarks,
                   decoration: const InputDecoration(labelText: 'Notes (optional)', border: OutlineInputBorder()),
@@ -3863,6 +3895,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
         'lead_type': leadType,
         'source': source.text.trim(),
         'remarks': remarks.text.trim(),
+        'location': location.text.trim().isEmpty ? null : location.text.trim(),
       };
       _submitting = true;
       try {
@@ -4014,7 +4047,8 @@ class _LeadsScreenState extends State<LeadsScreen> {
                               final mobileLine = linkedCustomer?['mobile']?.toString();
                               final sourceLine = (customerName != null && customerName.trim().isNotEmpty) ? l['source']?.toString() : null;
                               final remarksLine = l['remarks']?.toString();
-                              final subtitleLine = [mobileLine, followupLine, sourceLine, remarksLine].where((s) => s != null && s.isNotEmpty).join(' · ');
+                              final locationLine = l['location']?.toString();
+                              final subtitleLine = [mobileLine, followupLine, sourceLine, locationLine, remarksLine].where((s) => s != null && s.isNotEmpty).join(' · ');
                               return ListRowCard(
                                 leading: InitialAvatar(text: title, color: brandBlue),
                                 title: title,
