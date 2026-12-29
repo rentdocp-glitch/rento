@@ -20,7 +20,7 @@
     </queries>
 
     <application
-        android:label="RENTO CRM"
+        android:label="Rento"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

@@ -816,12 +816,14 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
+  // 30 Dec 2026: 'More' moved off the bottom bar into the hamburger-icon
+  // drawer (AppDrawer, opened from each screen's own AppBar) -- these 4
+  // are the only ones the owner actually switches between tab-to-tab.
   final _screens = const [
     QuickLeadHomeScreen(),
     CustomersScreen(),
     LeadsScreen(),
     AgreementsScreen(),
-    MoreScreen(),
   ];
 
   @override
@@ -858,7 +860,6 @@ class _HomeShellState extends State<HomeShell> {
             NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Customers'),
             NavigationDestination(icon: Icon(Icons.call_outlined), selectedIcon: Icon(Icons.call), label: 'Leads'),
             NavigationDestination(icon: Icon(Icons.description_outlined), selectedIcon: Icon(Icons.description), label: 'Agreements'),
-            NavigationDestination(icon: Icon(Icons.more_horiz), selectedIcon: Icon(Icons.more_horiz), label: 'More'),
           ],
         ),
       ),
@@ -986,11 +987,26 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
   bool _saving = false;
   List<Map<String, dynamic>> _recent = [];
   bool _loadingRecent = true;
+  // 30 Dec 2026: owner asked for "the banner that was there" back -- these
+  // two were on the old stats Dashboard and got dropped when Home was
+  // replaced with this quick-add screen. Both are genuinely important, not
+  // just decoration: the update banner is the ONLY way the owner finds out
+  // a new build exists (this APK is sideloaded, never auto-updates), and
+  // the Interested-replies banner is how he notices a hot WhatsApp lead
+  // without digging into Acquisition every time.
+  AppUpdateInfo? _updateInfo;
+  int _interestedCount = 0;
 
   @override
   void initState() {
     super.initState();
     _loadRecent();
+    checkForAppUpdate().then((u) {
+      if (mounted && u != null) setState(() => _updateInfo = u);
+    });
+    crm.from('acquisition_contacts').select('id').eq('acquisition_status', 'Interested').count(CountOption.exact).then((res) {
+      if (mounted) setState(() => _interestedCount = res.count);
+    }).catchError((_) {});
   }
 
   @override
@@ -1139,11 +1155,18 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: topBar('Doorstep Rent Agreement'),
+      drawer: const AppDrawer(),
       body: RefreshIndicator(
         onRefresh: _loadRecent,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
           children: [
+            if (_updateInfo != null) UpdateBanner(info: _updateInfo!, onDismiss: () => setState(() => _updateInfo = null)),
+            if (_interestedCount > 0)
+              InterestedRepliesBanner(
+                count: _interestedCount,
+                onTap: () => Navigator.push(context, instantRoute(const AcquisitionScreen(initialStatusFilter: 'Interested'))),
+              ),
             // 30 Dec 2026: owner asked for the 3 things he actually opens
             // "bar bar" (again and again) right at the top of Home, and
             // for everything else (Acquisition/Tasks/Payments/Expenses --
@@ -2137,6 +2160,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final visible = _visible;
     return Scaffold(
       appBar: topBar('Customers'),
+      drawer: const AppDrawer(),
       floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _customerSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -3818,7 +3842,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: remarks,
-                  decoration: const InputDecoration(labelText: 'Remarks (optional)', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(labelText: 'Notes (optional)', border: OutlineInputBorder()),
                   maxLines: 2,
                   contextMenuBuilder: (context, state) => const SizedBox.shrink(), // 21 Dec 2026: prevent the floating selection toolbar covering a nearby button
                 ),
@@ -3927,6 +3951,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
     final visible = _visible;
     return Scaffold(
       appBar: topBar('Leads'),
+      drawer: const AppDrawer(),
       floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _leadSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -4365,6 +4390,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
     final visible = _visible;
     return Scaffold(
       appBar: topBar('Agreements'),
+      drawer: const AppDrawer(),
       floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _agreementSheet(), child: const Icon(Icons.add, color: Colors.white)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -6026,6 +6052,127 @@ class _ReportsScreenState extends State<ReportsScreen> {
 }
 
 // ---------------- MORE ----------------
+
+/// 30 Dec 2026: owner asked for "More"'s options to come out of the bottom
+/// tab bar and live behind a hamburger icon at the top-left instead, so the
+/// bottom bar only has the 4 screens he actually switches between. Same
+/// tile list and same destinations as MoreScreen below (kept as-is,
+/// unused for now, in case a full-page version is wanted again) -- this is
+/// just that same list wrapped as a Drawer, opened from the hamburger icon
+/// every Scaffold with a drawer gets automatically on its AppBar.
+class AppDrawer extends StatefulWidget {
+  const AppDrawer({super.key});
+  @override
+  State<AppDrawer> createState() => _AppDrawerState();
+}
+
+class _AppDrawerState extends State<AppDrawer> {
+  String _versionLabel = '';
+
+  @override
+  void initState() {
+    super.initState();
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) setState(() => _versionLabel = 'App version v${info.version} (build ${info.buildNumber})');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tile(IconData icon, String label, Widget destination, {bool danger = false}) {
+      final color = danger ? dangerRed : brandBlue;
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            onTap: () {
+              Navigator.pop(context); // close the drawer first, then open the screen
+              Navigator.push(context, instantRoute(destination));
+            },
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                    child: Icon(icon, color: color, size: 20),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: danger ? dangerRed : textDark))),
+                  if (!danger) const Icon(Icons.chevron_right, color: textMuted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Drawer(
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.only(top: 12, bottom: 24),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+              child: Text('Rento', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: brandBlue)),
+            ),
+            tile(Icons.calculate_outlined, 'Fee Calculator', const FeeCalculatorScreen()),
+            tile(Icons.apartment_outlined, 'Properties', const PropertiesScreen()),
+            tile(Icons.contacts_outlined, 'Acquisition Contacts', const AcquisitionScreen()),
+            tile(Icons.task_alt, 'Tasks', const TasksScreen()),
+            tile(Icons.payments, 'Payments', const PaymentsScreen()),
+            tile(Icons.receipt_long, 'Expenses', const ExpensesScreen()),
+            tile(Icons.folder_shared, 'Documents / KYC', const CustomerPickerScreen()),
+            tile(Icons.bar_chart, 'Reports', const ReportsScreen()),
+            tile(Icons.chat_bubble_outline, 'WhatsApp Settings', const WhatsAppSettingsScreen()),
+            tile(Icons.smart_toy_outlined, 'RENTO AI Settings', const AiSettingsScreen()),
+            tile(Icons.ios_share, 'Export All Data', const ExportDataScreen()),
+            tile(Icons.upload_file_outlined, 'Bulk Upload', const BulkUploadChooserScreen()),
+            const SizedBox(height: 8),
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  onTap: () {
+                    Navigator.pop(context);
+                    supabase.auth.signOut();
+                  },
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: cardBorder)),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(color: dangerRed.withOpacity(0.1), borderRadius: BorderRadius.circular(10)),
+                          child: const Icon(Icons.logout, color: dangerRed, size: 20),
+                        ),
+                        const SizedBox(width: 14),
+                        const Expanded(child: Text('Log out', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: dangerRed))),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (_versionLabel.isNotEmpty)
+              Center(child: Text(_versionLabel, style: const TextStyle(color: textMuted, fontSize: 11.5))),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class MoreScreen extends StatefulWidget {
   const MoreScreen({super.key});
