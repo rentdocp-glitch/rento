@@ -1122,6 +1122,36 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
           children: [
+            // 30 Dec 2026: owner asked for the 3 things he actually opens
+            // "bar bar" (again and again) right at the top of Home, and
+            // for everything else (Acquisition/Tasks/Payments/Expenses --
+            // the old Dashboard's stat tiles) to not be on Home at all.
+            // Those screens are still reachable from their own tabs/More;
+            // they're just not cluttering Home anymore.
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                QuickActionButton(
+                  icon: Icons.event_available_outlined,
+                  label: 'Follow-ups',
+                  color: const Color(0xFF7C3AED),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadsScreen(initialStatusFilter: 'Follow-up'))),
+                ),
+                QuickActionButton(
+                  icon: Icons.hourglass_bottom,
+                  label: 'Expiring',
+                  color: warningAmber,
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AgreementsScreen(initialFilter: 'Expiring Soon'))),
+                ),
+                QuickActionButton(
+                  icon: Icons.calculate_outlined,
+                  label: 'Calculator',
+                  color: const Color(0xFF0D9488),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FeeCalculatorScreen())),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
             const Text('Naya Lead Save Karein', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 14),
             TextField(
