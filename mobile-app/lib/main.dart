@@ -2086,7 +2086,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: StatefulBuilder(
           builder: (ctx, setSheet) => SingleChildScrollView(
             child: Column(
@@ -2835,7 +2840,12 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: SingleChildScrollView(
           child: StatefulBuilder(builder: (ctx, setModalState) {
             return Column(
@@ -3348,7 +3358,12 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: SingleChildScrollView(
           child: StatefulBuilder(builder: (ctx, setModalState) {
             return Column(
@@ -3835,7 +3850,12 @@ class _LeadsScreenState extends State<LeadsScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: StatefulBuilder(
           builder: (ctx, setSheet) => SingleChildScrollView(
             child: Column(
@@ -4114,7 +4134,12 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+          // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -4255,7 +4280,12 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: StatefulBuilder(
           builder: (ctx, setSheet) => SingleChildScrollView(
             child: Column(
@@ -4575,7 +4605,7 @@ Future<Map<String, dynamic>?> _pickCustomerSheet(BuildContext context, {required
         return SizedBox(
           height: MediaQuery.of(ctx).size.height * 0.75,
           child: Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom),
             child: Column(
               children: [
                 Padding(
@@ -4685,7 +4715,12 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: StatefulBuilder(
           builder: (ctx, setSheet) => SingleChildScrollView(
             child: Column(
@@ -4901,7 +4936,12 @@ class _TasksScreenState extends State<TasksScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: StatefulBuilder(
           builder: (ctx, setSheet) => SingleChildScrollView(
             child: Column(
@@ -5113,7 +5153,12 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: StatefulBuilder(
           builder: (ctx, setSheet) => SingleChildScrollView(
             child: Column(
@@ -5300,7 +5345,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -5434,7 +5484,12 @@ class _StaffScreenState extends State<StaffScreen> {
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom, left: 16, right: 16, top: 16),
+        // 30 Dec 2026: owner found these sheets' Save/Apply button sitting
+        // right under the phone's own back/home/recents bar -- viewInsets
+        // only accounts for the keyboard, never the system nav bar, so add
+        // MediaQuery's bottom padding (the safe-area/gesture-bar inset)
+        // too, plus a little breathing room.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom + MediaQuery.of(ctx).padding.bottom + 16, left: 16, right: 16, top: 16),
         child: StatefulBuilder(
           builder: (ctx, setSheet) => SingleChildScrollView(
             child: Column(
