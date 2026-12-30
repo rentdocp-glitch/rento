@@ -288,30 +288,50 @@ class RentoApp extends StatelessWidget {
           foregroundColor: Colors.white,
           elevation: 0,
           centerTitle: false,
-          titleTextStyle: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700),
+          titleTextStyle: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 0.1),
         ),
+        // 30 Dec 2026: "soft & polished" pass -- bigger rounded corners and a
+        // genuine (if faint) shadow instead of a flat bordered outline, so
+        // cards read as gently lifted off the page rather than just boxed.
         cardTheme: CardThemeData(
-          elevation: 0,
+          elevation: 2,
+          shadowColor: const Color(0x1A17359E), // brandBlueDark at ~10% opacity
           color: Colors.white,
           margin: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: cardBorder)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: cardBorder)),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: cardBorder)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: cardBorder)),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: brandBlue, width: 1.5)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          fillColor: const Color(0xFFFAFBFE), // barely-tinted white, softer than flat white
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: cardBorder)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: cardBorder)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: brandBlue, width: 1.6)),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             backgroundColor: brandBlue,
             foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+            padding: const EdgeInsets.symmetric(vertical: 15),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5, letterSpacing: 0.2),
+            elevation: 1.5,
+            shadowColor: brandBlue.withOpacity(0.4),
           ),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: brandBlue,
+            side: const BorderSide(color: cardBorder, width: 1.2),
+            padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
+          ),
+        ),
+        chipTheme: ChipThemeData(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: cardBorder)),
+          labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
         ),
         navigationBarTheme: NavigationBarThemeData(
           backgroundColor: Colors.white,
@@ -881,9 +901,22 @@ Route<T> instantRoute<T>(Widget child) {
   );
 }
 
+// 30 Dec 2026: owner asked for a "premium, good feeling" look across the
+// whole app -- this one shared helper is used by every screen's AppBar, so
+// a soft gradient + gentle rounded-bottom shape + a faint shadow here
+// instantly lifts every screen at once, with none of the risk of touching
+// 16+ screens individually.
 AppBar topBar(String title, {List<Widget>? actions}) {
   return AppBar(
     title: Text(title),
+    flexibleSpace: Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [brandBlue, brandBlueDark]),
+      ),
+    ),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(bottom: Radius.circular(18))),
+    elevation: 3,
+    shadowColor: brandBlueDark.withOpacity(0.35),
     actions: [...?actions, IconButton(icon: const Icon(Icons.logout), onPressed: () => supabase.auth.signOut())],
   );
 }
