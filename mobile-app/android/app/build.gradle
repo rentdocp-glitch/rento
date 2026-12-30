@@ -40,8 +40,15 @@ android {
         applicationId = "app.netlify.rento_crm_pune.twa"
         minSdk = 23
         targetSdk = 35
-        versionCode = 900051
-        versionName = "2.12.35"
+        // 30 Dec 2026: owner asked to restart the visible version number
+        // (versionName) from 0.1 so it's easier to remember. versionCode
+        // (the internal Android build number) can NEVER go backward or
+        // repeat -- Android requires it to strictly increase, or an
+        // existing install can't be updated without uninstalling first.
+        // So versionCode keeps climbing as before (900052, 900053, ...)
+        // and only the visible versionName resets: 0.1.0, 0.2.0, 0.3.0 ...
+        versionCode = 900052
+        versionName = "0.1.0"
     }
 
     signingConfigs {
