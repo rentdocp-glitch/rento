@@ -4543,13 +4543,25 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                               // visible -- it was only inside the edit sheet. Show it right
                               // on the card so it doesn't need a tap to check.
                               final startDate = a['start_date'] == null ? null : DateTime.tryParse(a['start_date'].toString());
-                              final startLine = startDate == null ? null : 'Started: ${DateFormat('d MMM yyyy').format(startDate)}';
+                              final endDate = a['end_date'] == null ? null : DateTime.tryParse(a['end_date'].toString());
+                              final months = a['duration_months'] as int?;
+                              // 30 Dec 2026: owner also asked for the tenure (11/22/etc. months)
+                              // and the actual end date on the card -- without it, two agreements
+                              // with the same start date look identical even though one ends a
+                              // year before the other.
+                              final startLine = startDate == null
+                                  ? null
+                                  : [
+                                      'Started: ${DateFormat('d MMM yyyy').format(startDate)}',
+                                      if (months != null) '$months mo',
+                                      if (endDate != null) 'Ends: ${DateFormat('d MMM yyyy').format(endDate)}',
+                                    ].join(' · ');
                               final subtitleParts = [
+                                if (startLine != null) startLine,
                                 if (tenant?['full_name'] != null) 'Tenant: ${tenant!['full_name']}',
                                 if (owner?['full_name'] != null) 'Owner: ${owner!['full_name']}',
                                 if (property?['locality'] != null) property!['locality'].toString(),
                                 if (rent > 0) '${currency.format(rent)}/month',
-                                if (startLine != null) startLine,
                               ];
                               return ListRowCard(
                                 leading: InitialAvatar(text: a['agreement_number']?.toString() ?? 'A', color: brandBlue),
