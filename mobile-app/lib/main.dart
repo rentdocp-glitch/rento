@@ -2258,10 +2258,19 @@ class _CustomersScreenState extends State<CustomersScreen> {
                             itemCount: visible.length,
                             itemBuilder: (context, i) {
                               final c = visible[i];
+                              // 30 Dec 2026: owner asked where a customer's "added on" date
+                              // is visible -- it was only in the DB, not on screen. Show it
+                              // right on the card (created_at = jab ye CRM mein add hua).
+                              final addedAt = c['created_at'] == null ? null : DateTime.tryParse(c['created_at'].toString());
+                              final addedLine = addedAt == null ? null : 'Added: ${DateFormat('d MMM yyyy').format(addedAt)}';
                               return ListRowCard(
                                 leading: InitialAvatar(text: c['full_name']?.toString() ?? '?'),
                                 title: c['full_name']?.toString() ?? '',
-                                subtitle: '${c['mobile'] ?? ''} · ${c['locality'] ?? ''}',
+                                subtitle: [
+                                  if ((c['mobile'] ?? '').toString().isNotEmpty) c['mobile'].toString(),
+                                  if (addedLine != null) addedLine,
+                                  if ((c['locality'] ?? '').toString().isNotEmpty) c['locality'].toString(),
+                                ].join(' · '),
                                 onTap: () => _customerSheet(existing: c),
                                 trailingTop: StatusPill(
                                   (c['customer_type']?.toString() ?? '').isEmpty ? '-' : c['customer_type'].toString()[0].toUpperCase() + c['customer_type'].toString().substring(1),
@@ -4530,11 +4539,17 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                               final tenant = a['tenant'] as Map<String, dynamic>?;
                               final owner = a['owner'] as Map<String, dynamic>?;
                               final property = a['property'] as Map<String, dynamic>?;
+                              // 30 Dec 2026: owner asked where an agreement's start date is
+                              // visible -- it was only inside the edit sheet. Show it right
+                              // on the card so it doesn't need a tap to check.
+                              final startDate = a['start_date'] == null ? null : DateTime.tryParse(a['start_date'].toString());
+                              final startLine = startDate == null ? null : 'Started: ${DateFormat('d MMM yyyy').format(startDate)}';
                               final subtitleParts = [
                                 if (tenant?['full_name'] != null) 'Tenant: ${tenant!['full_name']}',
                                 if (owner?['full_name'] != null) 'Owner: ${owner!['full_name']}',
                                 if (property?['locality'] != null) property!['locality'].toString(),
                                 if (rent > 0) '${currency.format(rent)}/month',
+                                if (startLine != null) startLine,
                               ];
                               return ListRowCard(
                                 leading: InitialAvatar(text: a['agreement_number']?.toString() ?? 'A', color: brandBlue),
