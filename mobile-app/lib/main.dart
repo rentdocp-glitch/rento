@@ -2135,7 +2135,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 const SizedBox(height: 12),
                 TextField(controller: name, decoration: const InputDecoration(labelText: 'Full name *', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
-                TextField(controller: mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile', border: OutlineInputBorder())),
+                TextField(controller: mobile, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile *', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 TextField(controller: locality, decoration: const InputDecoration(labelText: 'Locality', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
@@ -2162,12 +2162,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   child: FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: brandBlue),
                     onPressed: () {
+                      // 30 Dec 2026: owner asked that Name and Mobile be compulsory for
+                      // every customer, not just validated-if-filled.
                       if (name.text.trim().isEmpty) {
                         ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Name is required')));
                         return;
                       }
-                      if (mobile.text.trim().isNotEmpty && mobile.text.trim().length < 10) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a valid mobile number')));
+                      if (mobile.text.trim().isEmpty || mobile.text.trim().length < 10) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Valid 10-digit mobile number is required')));
                         return;
                       }
                       Navigator.pop(ctx, true);
@@ -4311,6 +4313,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
     final duration = TextEditingController(text: existing?['duration_months']?.toString() ?? '11');
     final propertyLocality = TextEditingController(text: (existing?['property'] as Map?)?['locality']?.toString() ?? '');
     final propertyAddress = TextEditingController(text: (existing?['property'] as Map?)?['full_address']?.toString() ?? '');
+    final notes = TextEditingController(text: existing?['notes']?.toString() ?? '');
     DateTime? startDate = existing?['start_date'] != null ? DateTime.tryParse(existing!['start_date'].toString()) : null;
     Map<String, dynamic>? selectedOwner = existing?['owner'] is Map
         ? {'id': existing!['owner_id'], ...(existing['owner'] as Map)}
@@ -4347,7 +4350,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.person_outline, size: 16),
-                  label: Text(selectedTenant == null ? 'Select Tenant' : 'Tenant: ${selectedTenant!['full_name'] ?? ''}'),
+                  label: Text(selectedTenant == null ? 'Select Tenant *' : 'Tenant: ${selectedTenant!['full_name'] ?? ''}'),
                   onPressed: () async {
                     final picked = await _pickCustomerSheet(ctx, roleLabel: 'Tenant', customerType: 'tenant');
                     if (picked != null) setSheet(() => selectedTenant = picked);
@@ -4358,21 +4361,28 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                 const SizedBox(height: 10),
                 TextField(controller: propertyAddress, decoration: const InputDecoration(labelText: 'Property address / flat details', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
-                TextField(controller: number, decoration: const InputDecoration(labelText: 'Agreement number', border: OutlineInputBorder())),
+                TextField(controller: number, decoration: const InputDecoration(labelText: 'Agreement / Token number *', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 TextField(controller: rent, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monthly rent', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 TextField(controller: deposit, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Security deposit', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
-                TextField(controller: duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (months)', border: OutlineInputBorder())),
+                TextField(controller: duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration / Tenure (months) *', border: OutlineInputBorder())),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.event, size: 16),
-                  label: Text(startDate == null ? 'Pick start date' : dfmt.format(startDate!)),
+                  label: Text(startDate == null ? 'Pick start date *' : dfmt.format(startDate!)),
                   onPressed: () async {
                     final picked = await showDatePicker(context: ctx, initialDate: startDate ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100));
                     if (picked != null) setSheet(() => startDate = picked);
                   },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notes,
+                  decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder()),
+                  maxLines: 3,
+                  contextMenuBuilder: (context, state) => const SizedBox.shrink(),
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
@@ -4380,9 +4390,25 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                   child: FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: brandBlue),
                     onPressed: () {
+                      // 30 Dec 2026: owner asked that Tenant, Start Date, Tenure and
+                      // Token (agreement) number be compulsory for every agreement —
+                      // these used to be optional, so an agreement could be saved
+                      // with no way to know who it was for or when it ends.
+                      if (selectedTenant == null) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Select a Tenant first (Name + Mobile)')));
+                        return;
+                      }
+                      if (number.text.trim().isEmpty) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Agreement / Token number is required')));
+                        return;
+                      }
+                      if (startDate == null) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Pick the start date')));
+                        return;
+                      }
                       final months = int.tryParse(duration.text.trim());
                       if (months == null || months <= 0) {
-                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a valid duration in months')));
+                        ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Enter a valid tenure in months (e.g. 11, 22)')));
                         return;
                       }
                       Navigator.pop(ctx, true);
@@ -4430,6 +4456,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
           'owner_id': selectedOwner?['id'],
           'tenant_id': selectedTenant?['id'],
           'property_id': propertyId,
+          'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
         };
         if (existing == null) {
           await crm.from('agreements').insert({...payload, 'status': 'New Enquiry'});
