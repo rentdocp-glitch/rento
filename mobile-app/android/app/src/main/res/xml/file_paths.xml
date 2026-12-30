@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Used only by MainActivity.kt's "rento/whatsapp_image_share" channel, to
+  turn a banner image written to our own cache dir into a content:// Uri
+  that WhatsApp (a different app) is allowed to read. "wa_share" matches
+  the subfolder name MainActivity.kt writes the image into.
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="wa_share" path="wa_share/" />
+</paths>

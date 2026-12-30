@@ -659,12 +659,22 @@ class _QuickActionButton extends StatelessWidget {
 class ContactQuickActions extends StatelessWidget {
   final String? phone;
   final String? whatsappMessage;
-  const ContactQuickActions({super.key, this.phone, this.whatsappMessage});
+
+  /// When set, shows a 4th button that sends the campaign banner image
+  /// (assets/images/campaign_banner_new_year.png) together with this
+  /// caption, instead of plain text — see whatsapp_helper.dart's
+  /// shareImageDirectToWhatsAppContact doc comment for what this can and
+  /// can't promise. Left null everywhere except the Customers screen for
+  /// now (30 Dec 2026 New Year campaign) — pass it elsewhere too if the
+  /// owner wants the same for Leads/Agreements/Properties later.
+  final String? campaignBannerCaption;
+  const ContactQuickActions({super.key, this.phone, this.whatsappMessage, this.campaignBannerCaption});
   @override
   Widget build(BuildContext context) {
     final cleanPhone = phone?.trim();
     final hasPhone = cleanPhone != null && cleanPhone.isNotEmpty;
-    return Row(
+    final showBanner = hasPhone && (campaignBannerCaption?.isNotEmpty ?? false);
+    final actionsRow = Row(
       children: [
         Expanded(
           child: _QuickActionButton(
@@ -708,6 +718,39 @@ class ContactQuickActions extends StatelessWidget {
                     launchUrl(Uri.parse('sms:$cleanPhone$body'));
                   },
           ),
+        ),
+      ],
+    );
+    if (!showBanner) return actionsRow;
+    // Banner button gets its own full-width row below the usual 3, rather
+    // than squeezing a 4th narrow column in — this only shows on screens
+    // that pass campaignBannerCaption (Customers, for the 30 Dec 2026 New
+    // Year campaign).
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        actionsRow,
+        const SizedBox(height: 8),
+        _QuickActionButton(
+          icon: Icons.celebration_outlined,
+          label: 'Send New Year Banner on WhatsApp',
+          color: const Color(0xFFC9972E),
+          onPressed: () async {
+            final result = await shareImageDirectToWhatsAppContact(
+              recipientPhone: cleanPhone,
+              assetPath: 'assets/images/campaign_banner_new_year.png',
+              caption: campaignBannerCaption!,
+            );
+            if (!context.mounted) return;
+            final text = switch (result) {
+              WhatsAppImageShareResult.openedDirectAttempt =>
+                'WhatsApp khola — agar seedha is customer ki chat khuli ho to bas Send dabayein. Nahi khuli to WhatsApp ne khud contact-picker dikhaya hoga.',
+              WhatsAppImageShareResult.openedShareSheet => 'Share list khul gayi — WhatsApp chuniye, phir is customer ko. Send abhi bhi khud dabana hoga.',
+              WhatsAppImageShareResult.failed => 'Banner share nahi ho saka. WhatsApp installed hai?',
+              WhatsAppImageShareResult.invalidNumber => 'Ye phone number sahi nahi lag raha.',
+            };
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+          },
         ),
       ],
     );
@@ -2282,6 +2325,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 footer: ContactQuickActions(
                                   phone: c['mobile']?.toString(),
                                   whatsappMessage: 'Namaste ${c['full_name'] ?? ''} ji, Doorstep Rent Agreement Service se greetings!\n\nHum Pune mein ghar baithe hi Rent Agreement bana dete hain — fast, 100% legal aur hassle-free.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329',
+                                  // 30 Dec 2026 New Year campaign — owner asked for a
+                                  // JustDial-style banner+caption send (see
+                                  // shareImageDirectToWhatsAppContact). Remove or replace
+                                  // this once the campaign is over.
+                                  campaignBannerCaption:
+                                      'Namaste ${c['full_name'] ?? ''} ji! 🎉\n\nNaye saal mein agar aapko apna Rent Agreement renew ya naya banwana ho, to Doorstep Rent Agreement Service hai na — ghar baithe, fast aur 100% legal.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329',
                                 ),
                               );
                             },

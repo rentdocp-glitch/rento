@@ -29,6 +29,8 @@ import 'dart:io';
 
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -264,5 +266,100 @@ Future<WhatsAppOpenResult> openWhatsAppChat({
     return launched ? WhatsAppOpenResult.openedGeneric : WhatsAppOpenResult.failed;
   } catch (_) {
     return WhatsAppOpenResult.failed;
+  }
+}
+
+// ---------------------------------------------------------------------
+// Image + caption share, "JustDial-style" — added 30 Dec 2026.
+//
+// The owner saw JustDial's own app open a specific customer's WhatsApp
+// chat with an image (their banner) and a caption already attached, and
+// asked for the same here for campaign banners (starting with the New
+// Year banner in campaign_banner_new_year.png).
+//
+// IMPORTANT — what this can and cannot promise:
+// Android/WhatsApp have no PUBLIC api that opens one specific contact's
+// chat with an image pre-attached — wa.me/whatsapp://send only ever
+// carry text. The "jid" extra used in MainActivity.kt is the same
+// undocumented trick JustDial's own app appears to use (confirmed by the
+// owner's screenshots): it usually lands directly in the right contact's
+// chat with the image+caption ready, needing only one tap on WhatsApp's
+// own Send button — but it is NOT guaranteed by WhatsApp, can behave
+// differently across WhatsApp versions/devices, and was never verified
+// on a real device before shipping (this build environment has no
+// Flutter SDK or Android device/emulator). If it doesn't land directly,
+// WhatsApp still opens with the image+caption attached and its own
+// contact-picker on top — never silently nothing, and never an
+// auto-send: the owner still presses Send himself every time, same as
+// the text-only flow above.
+enum WhatsAppImageShareResult {
+  /// Best case: WhatsApp (likely) opened straight into the contact's
+  /// chat with the image+caption attached, via the native "jid" path.
+  openedDirectAttempt,
+
+  /// Native path wasn't available (older WhatsApp, OEM restriction,
+  /// etc.) — fell back to Android's normal share sheet with the image
+  /// and caption attached; the owner picks WhatsApp, then the contact.
+  openedShareSheet,
+
+  /// Nothing could be opened at all.
+  failed,
+
+  /// The phone number was empty or clearly invalid.
+  invalidNumber,
+}
+
+const MethodChannel _whatsappImageShareChannel = MethodChannel('rento/whatsapp_image_share');
+
+/// Shares [assetPath] (a bundled Flutter asset, e.g.
+/// 'assets/images/campaign_banner_new_year.png') with [caption] to
+/// [recipientPhone], attempting to land directly in that contact's
+/// WhatsApp chat (see the doc comment above for what this can and can't
+/// promise). Tries WhatsApp Business first, then regular WhatsApp, then
+/// falls back to Android's own share sheet so there's always some way
+/// forward. Never sends anything itself — the owner always presses
+/// WhatsApp's own Send button.
+Future<WhatsAppImageShareResult> shareImageDirectToWhatsAppContact({
+  required String recipientPhone,
+  required String assetPath,
+  required String caption,
+}) async {
+  final number = normalizeWhatsAppNumber(recipientPhone);
+  if (number == null) return WhatsAppImageShareResult.invalidNumber;
+
+  late final Uint8List bytes;
+  try {
+    final data = await rootBundle.load(assetPath);
+    bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  } catch (_) {
+    return WhatsAppImageShareResult.failed;
+  }
+
+  if (Platform.isAndroid) {
+    for (final pkg in [whatsappBusinessPackage, whatsappPersonalPackage]) {
+      try {
+        final ok = await _whatsappImageShareChannel.invokeMethod<bool>('shareToContact', {
+          'imageBytes': bytes,
+          'caption': caption,
+          'phone': number,
+          'package': pkg,
+        });
+        if (ok == true) return WhatsAppImageShareResult.openedDirectAttempt;
+      } catch (_) {
+        // Try the next package, or fall through to the share sheet below.
+      }
+    }
+  }
+
+  try {
+    await SharePlus.instance.share(
+      ShareParams(
+        text: caption,
+        files: [XFile.fromData(bytes, mimeType: 'image/png', name: 'campaign_banner.png')],
+      ),
+    );
+    return WhatsAppImageShareResult.openedShareSheet;
+  } catch (_) {
+    return WhatsAppImageShareResult.failed;
   }
 }
