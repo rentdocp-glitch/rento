@@ -2281,7 +2281,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 trailingBottom: RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
                                 footer: ContactQuickActions(
                                   phone: c['mobile']?.toString(),
-                                  whatsappMessage: 'Hi ${c['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
+                                  whatsappMessage: 'Namaste ${c['full_name'] ?? ''} ji, Doorstep Rent Agreement Service se greetings!\n\nHum Pune mein ghar baithe hi Rent Agreement bana dete hain — fast, 100% legal aur hassle-free.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329',
                                 ),
                               );
                             },
@@ -4122,7 +4122,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
                                 trailingBottom: RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
                                 footer: ContactQuickActions(
                                   phone: linkedCustomer?['mobile']?.toString(),
-                                  whatsappMessage: linkedCustomer == null ? null : 'Hi ${linkedCustomer['full_name'] ?? ''}, this is Doorstep Rent Agreement Service.',
+                                  whatsappMessage: linkedCustomer == null ? null : 'Namaste ${linkedCustomer['full_name'] ?? ''} ji, Doorstep Rent Agreement Service se greetings!\n\nHum Pune mein ghar baithe hi Rent Agreement bana dete hain — fast, 100% legal aur hassle-free.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329',
                                 ),
                               );
                             },
@@ -4607,7 +4607,7 @@ class _AgreementsScreenState extends State<AgreementsScreen> {
                                 // agreement (renewal reminders, document requests).
                                 footer: ContactQuickActions(
                                   phone: tenant?['mobile']?.toString(),
-                                  whatsappMessage: tenant == null ? null : 'Hi ${tenant['full_name'] ?? ''}, this is Doorstep Rent Agreement Service, regarding agreement ${a['agreement_number'] ?? ''}.',
+                                  whatsappMessage: tenant == null ? null : 'Namaste ${tenant['full_name'] ?? ''} ji, Doorstep Rent Agreement Service se baat kar rahe hain, aapke rent agreement (Token: ${a['agreement_number'] ?? ''}) ke sambandh mein.\n\nKaise madad kar sakte hain?\n\nContact: 93562 21329',
                                 ),
                               );
                             },
@@ -4925,7 +4925,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
                                 trailingBottom: RecordMenu(onEdit: () => _propertySheet(existing: p), onDelete: () => _deleteProperty(p)),
                                 footer: ContactQuickActions(
                                   phone: owner?['mobile']?.toString(),
-                                  whatsappMessage: owner == null ? null : 'Hi ${owner['full_name'] ?? ''}, this is Doorstep Rent Agreement Service, regarding your property${p['locality'] != null ? ' in ${p['locality']}' : ''}.',
+                                  whatsappMessage: owner == null ? null : 'Namaste ${owner['full_name'] ?? ''} ji, Doorstep Rent Agreement Service se baat kar rahe hain, aapki property${p['locality'] != null ? ' in ${p['locality']}' : ''} ke sambandh mein.\n\nKaise madad kar sakte hain?\n\nContact: 93562 21329',
                                 ),
                               );
                             },
