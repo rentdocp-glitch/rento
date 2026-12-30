@@ -276,7 +276,7 @@ class RentoApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.fromSeed(seedColor: brandBlue, brightness: Brightness.light);
     return MaterialApp(
-      title: 'RENTO CRM',
+      title: 'Rento',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -769,7 +769,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: const Text('R', style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.bold)),
                 ),
                 const SizedBox(height: 16),
-                const Text('RENTO CRM', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                const Text('Rento', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
                 const Text('Doorstep Rent Agreement Service', style: TextStyle(color: Colors.grey)),
                 const SizedBox(height: 32),
                 TextField(
@@ -1158,7 +1158,7 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: topBar('Doorstep Rent Agreement'),
+      appBar: topBar('Rento'),
       drawer: const AppDrawer(),
       body: RefreshIndicator(
         onRefresh: _loadRecent,
@@ -1775,7 +1775,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('RENTO CRM', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 19, height: 1.1, letterSpacing: 0.2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text('Rento', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 19, height: 1.1, letterSpacing: 0.2), maxLines: 1, overflow: TextOverflow.ellipsis),
                           Text('Rent Agreement Service • Pune', style: TextStyle(color: Colors.white70, fontSize: 10.5), maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
                       ),
@@ -5970,7 +5970,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       };
 
       final buf = StringBuffer();
-      buf.writeln('RENTO CRM — Business Report');
+      buf.writeln('Rento — Business Report');
       buf.writeln(DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now()));
       buf.writeln('');
       buf.writeln('SUMMARY');
@@ -6013,7 +6013,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   Future<void> _shareReport() async {
     if (_reportText.isEmpty) return;
-    await SharePlus.instance.share(ShareParams(text: _reportText, subject: 'RENTO CRM Report'));
+    await SharePlus.instance.share(ShareParams(text: _reportText, subject: 'Rento Report'));
   }
 
   Widget _sectionCard(String title, List<Widget> rows) {
@@ -6395,7 +6395,7 @@ class _ExportDataScreenState extends State<ExportDataScreen> {
       final dateStamp = DateFormat('dd-MMM-yyyy').format(DateTime.now());
       await Share.shareXFiles(
         [XFile.fromData(Uint8List.fromList(bytes), name: 'RentoCRM-full-export-$dateStamp.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')],
-        text: 'RENTO CRM — full data export ($dateStamp)',
+        text: 'Rento — full data export ($dateStamp)',
       );
 
       if (mounted) {
