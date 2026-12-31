@@ -8,6 +8,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rento_crm/business_logic.dart';
 
 void main() {
+  group('followupBucket', () {
+    final now = DateTime(2027, 1, 1, 15);
+    FollowupBucket b(String? date, [String status = 'Follow-up']) => followupBucket(status: status, followupDate: date, now: now);
+    test('buckets by calendar day, across a year boundary', () {
+      expect(b('2026-12-31'), FollowupBucket.late);
+      expect(b('2027-01-01'), FollowupBucket.today);
+      expect(b('2027-01-02'), FollowupBucket.upcoming);
+    });
+    test('ignores leads with no date or no longer in Follow-up', () {
+      expect(b(null), FollowupBucket.none);
+      expect(b('2026-12-31', 'Closed'), FollowupBucket.none);
+    });
+  });
+
+  test('formatFollowupTime shows 12-hour time and rejects junk', () {
+    expect(formatFollowupTime('16:00:00'), '4:00 PM');
+    expect(formatFollowupTime('00:05:00'), '12:05 AM');
+    expect(formatFollowupTime('12:30:00'), '12:30 PM');
+    expect(formatFollowupTime(null), isNull);
+    expect(formatFollowupTime('xx'), isNull);
+  });
+
   group('daysUntilExpiry', () {
     test('returns null when there is no end date', () {
       expect(daysUntilExpiry(null), isNull);

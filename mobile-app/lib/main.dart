@@ -252,6 +252,16 @@ const successGreen = Color(0xFF16A34A);
 const warningAmber = Color(0xFFD97706);
 const dangerRed = Color(0xFFDC2626);
 const neutralGrey = Color(0xFF6B7280);
+const brandBlueTint = Color(0xFFE3E9FD);
+const fieldBorder = Color(0xFFC9D0E0);
+const textSecondary = Color(0xFF4A5266);
+const successTint = Color(0xFFE3F5EA);
+const successDark = Color(0xFF0B5A2C);
+
+/// Bumped after any lead is added/changed, so Home's counts and the Leads
+/// tab (both kept alive by HomeShell's IndexedStack) never show old data
+/// after a change made on the other one.
+final leadsRevision = ValueNotifier<int>(0);
 
 /// Maps a free-form status string from any table (lead/agreement/payment/
 /// document/task) to a consistent semantic color, so the same word always
@@ -397,6 +407,57 @@ class AppSearchField extends StatelessWidget {
           isDense: true,
         ),
       ),
+    );
+  }
+}
+
+/// One row of equal-height tap-to-pick chips that always fits the screen
+/// width (labels shrink slightly on narrow phones instead of scrolling off
+/// the edge). Used by the Home quick-add form.
+class ChoiceRow extends StatelessWidget {
+  final List<String> options;
+  final int? selectedIndex;
+  final ValueChanged<int> onSelected;
+  const ChoiceRow({super.key, required this.options, required this.selectedIndex, required this.onSelected});
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var i = 0; i < options.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            flex: 5 + options[i].length,
+            child: Semantics(
+              button: true,
+              selected: i == selectedIndex,
+              child: Material(
+                color: i == selectedIndex ? brandBlueTint : Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: i == selectedIndex ? brandBlue : fieldBorder),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onSelected(i),
+                  child: Container(
+                    height: 44,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        options[i],
+                        maxLines: 1,
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: i == selectedIndex ? brandBlueDark : textDark),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -656,6 +717,8 @@ class _QuickActionButton extends StatelessWidget {
 /// elsewhere in the app (see whatsapp_helper.dart); SMS opens the phone's
 /// own Messages app with the same text pre-filled, since this app never
 /// sends a message itself — only opens the other app with it ready to send.
+enum ContactActionsStyle { outlined, prominent, icons }
+
 class ContactQuickActions extends StatelessWidget {
   final String? phone;
   final String? whatsappMessage;
@@ -668,12 +731,73 @@ class ContactQuickActions extends StatelessWidget {
   /// now (30 Dec 2026 New Year campaign) — pass it elsewhere too if the
   /// owner wants the same for Leads/Agreements/Properties later.
   final String? campaignBannerCaption;
-  const ContactQuickActions({super.key, this.phone, this.whatsappMessage, this.campaignBannerCaption});
+
+  /// How the buttons look: the original outlined trio, the Leads screen's
+  /// big filled Call/WhatsApp pair, or Home's icon-only pair.
+  final ContactActionsStyle style;
+  const ContactQuickActions({super.key, this.phone, this.whatsappMessage, this.campaignBannerCaption, this.style = ContactActionsStyle.outlined});
+
+  Future<void> _openWhatsApp(BuildContext context, String cleanPhone) async {
+    final result = await openWhatsAppChat(recipientPhone: cleanPhone, message: whatsappMessage);
+    if (!context.mounted) return;
+    final text = switch (result) {
+      WhatsAppOpenResult.openedBusinessApp => 'Opened in WhatsApp Business. Nothing is sent until you tap Send there.',
+      WhatsAppOpenResult.openedGeneric => 'Opened WhatsApp — if asked, choose your Business account. Nothing is sent until you tap Send there.',
+      WhatsAppOpenResult.failed => 'Could not open WhatsApp. Is it installed?',
+      WhatsAppOpenResult.invalidNumber => 'This phone number looks invalid.',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void _openSms(String cleanPhone) {
+    final body = (whatsappMessage?.isEmpty ?? true) ? '' : '?body=${Uri.encodeComponent(whatsappMessage!)}';
+    launchUrl(Uri.parse('sms:$cleanPhone$body'));
+  }
+
   @override
   Widget build(BuildContext context) {
     final cleanPhone = phone?.trim();
     final hasPhone = cleanPhone != null && cleanPhone.isNotEmpty;
     final showBanner = hasPhone && (campaignBannerCaption?.isNotEmpty ?? false);
+    final onCall = hasPhone ? () => launchUrl(Uri.parse('tel:$cleanPhone')) : null;
+    final onWhatsApp = hasPhone ? () => _openWhatsApp(context, cleanPhone) : null;
+    if (style == ContactActionsStyle.icons) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(tooltip: 'Call', icon: const Icon(Icons.call_outlined, size: 22), color: brandBlue, onPressed: onCall),
+          IconButton(tooltip: 'WhatsApp', icon: const Icon(Icons.chat_bubble_outline, size: 21), color: const Color(0xFF0F7A3D), onPressed: onWhatsApp),
+        ],
+      );
+    }
+    if (style == ContactActionsStyle.prominent) {
+      ButtonStyle filled(Color bg, Color fg) => FilledButton.styleFrom(
+            backgroundColor: bg,
+            foregroundColor: fg,
+            iconColor: fg,
+            elevation: 0,
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+          );
+      return Row(
+        children: [
+          Expanded(child: FilledButton.icon(style: filled(brandBlue, Colors.white), onPressed: onCall, icon: const Icon(Icons.call_outlined, size: 18), label: const Text('Call', maxLines: 1))),
+          const SizedBox(width: 8),
+          Expanded(child: FilledButton.icon(style: filled(successTint, successDark), onPressed: onWhatsApp, icon: const Icon(Icons.chat_bubble_outline, size: 18), label: const FittedBox(fit: BoxFit.scaleDown, child: Text('WhatsApp', maxLines: 1)))),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'SMS',
+            child: FilledButton(
+              style: filled(const Color(0xFFEEF1F8), textDark).copyWith(minimumSize: const WidgetStatePropertyAll(Size(48, 44))),
+              onPressed: hasPhone ? () => _openSms(cleanPhone) : null,
+              child: const Icon(Icons.sms_outlined, size: 20, semanticLabel: 'SMS'),
+            ),
+          ),
+        ],
+      );
+    }
     final actionsRow = Row(
       children: [
         Expanded(
@@ -692,17 +816,7 @@ class ContactQuickActions extends StatelessWidget {
             color: successGreen,
             onPressed: !hasPhone
                 ? null
-                : () async {
-                    final result = await openWhatsAppChat(recipientPhone: cleanPhone, message: whatsappMessage);
-                    if (!context.mounted) return;
-                    final text = switch (result) {
-                      WhatsAppOpenResult.openedBusinessApp => 'Opened in WhatsApp Business. Nothing is sent until you tap Send there.',
-                      WhatsAppOpenResult.openedGeneric => 'Opened WhatsApp — if asked, choose your Business account. Nothing is sent until you tap Send there.',
-                      WhatsAppOpenResult.failed => 'Could not open WhatsApp. Is it installed?',
-                      WhatsAppOpenResult.invalidNumber => 'This phone number looks invalid.',
-                    };
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-                  },
+                : () => _openWhatsApp(context, cleanPhone),
           ),
         ),
         const SizedBox(width: 8),
@@ -713,10 +827,7 @@ class ContactQuickActions extends StatelessWidget {
             color: textMuted,
             onPressed: !hasPhone
                 ? null
-                : () {
-                    final body = (whatsappMessage?.isEmpty ?? true) ? '' : '?body=${Uri.encodeComponent(whatsappMessage!)}';
-                    launchUrl(Uri.parse('sms:$cleanPhone$body'));
-                  },
+                : () => _openSms(cleanPhone),
           ),
         ),
       ],
@@ -964,6 +1075,26 @@ AppBar topBar(String title, {List<Widget>? actions}) {
   );
 }
 
+/// Flat header for the redesigned Home and Leads screens: title plus one
+/// small piece of context (today's date / lead count). Log out is in the
+/// menu drawer, so it isn't repeated here where it could be hit by mistake.
+AppBar plainTopBar(String title, String trailing) {
+  return AppBar(
+    title: Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: Colors.white)),
+    backgroundColor: brandBlueDark,
+    elevation: 0,
+    scrolledUnderElevation: 0,
+    actions: [
+      Center(
+        child: Padding(
+          padding: const EdgeInsets.only(right: 16),
+          child: Text(trailing, style: const TextStyle(fontSize: 13, color: Color(0xFFD5DEFB))),
+        ),
+      ),
+    ],
+  );
+}
+
 class _EmptyState extends StatelessWidget {
   final String text;
   final IconData icon;
@@ -1073,11 +1204,51 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
   // without digging into Acquisition every time.
   AppUpdateInfo? _updateInfo;
   int _interestedCount = 0;
+  // Null until loaded (or if the count failed), shown as a dash rather than
+  // a misleading 0.
+  int? _followupsDue;
+  int? _expiringCount;
+  static const _areas = ['Narhe', 'Dhayari', 'Baner', 'Wakad'];
+  static const _quickTimes = [TimeOfDay(hour: 11, minute: 0), TimeOfDay(hour: 16, minute: 0), TimeOfDay(hour: 19, minute: 0)];
+  static const _quickTenures = ['11', '22', '33'];
+  bool _customTenure = false;
+
+  void _onLeadsChanged() {
+    _loadRecent();
+    _loadCounts();
+  }
+
+  /// Counts behind the shortcut tiles. Each uses the same rule as the list
+  /// its tile opens (Leads' "Aaj" tab includes late follow-ups; Agreements'
+  /// "Expiring Soon" includes already-expired ones), so they always match.
+  Future<void> _loadCounts() async {
+    final now = DateTime.now();
+    String day(DateTime d) => d.toIso8601String().substring(0, 10);
+    Future<int?> count(Future<PostgrestResponse<dynamic>> q) async {
+      try {
+        return (await q).count;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final res = await Future.wait([
+      count(crm.from('leads').select('id').eq('status', 'Follow-up').lte('followup_date', day(now)).count(CountOption.exact)),
+      count(crm.from('agreements').select('id').neq('status', 'Cancelled').lte('end_date', day(DateTime(now.year, now.month, now.day + 31))).count(CountOption.exact)),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _followupsDue = res[0] ?? _followupsDue;
+      _expiringCount = res[1] ?? _expiringCount;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _loadRecent();
+    _loadCounts();
+    leadsRevision.addListener(_onLeadsChanged);
     checkForAppUpdate().then((u) {
       if (mounted && u != null) setState(() => _updateInfo = u);
     });
@@ -1088,6 +1259,7 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
 
   @override
   void dispose() {
+    leadsRevision.removeListener(_onLeadsChanged);
     _name.dispose();
     _mobile.dispose();
     _location.dispose();
@@ -1222,8 +1394,9 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
         _followupTime = null;
         _agreementDate = null;
         _showAgreementFields = false;
+        _customTenure = false;
       });
-      _loadRecent();
+      leadsRevision.value++; // refreshes this screen and the Leads tab
     } catch (e) {
       if (mounted) await _showError(context, e);
     } finally {
@@ -1231,15 +1404,233 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
     }
   }
 
+  static const _fieldLabel = TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: textSecondary);
+
+  Widget _field(String label, TextEditingController c, String hint, {TextInputType? keyboard, List<TextInputFormatter>? formatters, TextCapitalization caps = TextCapitalization.none, ValueChanged<String>? onChanged}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ExcludeSemantics(child: Text(label, style: _fieldLabel)),
+        const SizedBox(height: 5),
+        Semantics(
+          label: label,
+          child: TextField(
+            controller: c,
+            keyboardType: keyboard,
+            inputFormatters: formatters,
+            textCapitalization: caps,
+            onChanged: onChanged,
+            style: const TextStyle(fontSize: 16, color: textDark),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: const TextStyle(fontSize: 16, color: Color(0xFF5B6475)),
+              fillColor: Colors.white,
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: fieldBorder)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: brandBlue, width: 1.6)),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              isDense: true,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// One of the three shortcuts at the top of Home, showing its live count.
+  Widget _shortcut(String value, String label, IconData icon, Color color, VoidCallback onTap) {
+    return Expanded(
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: cardBorder)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(11, 11, 11, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(value, maxLines: 1, style: TextStyle(fontSize: 22, height: 1.1, fontWeight: FontWeight.w700, color: color))),
+                    Icon(icon, size: 20, color: color),
+                  ],
+                ),
+                const SizedBox(height: 7),
+                FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(label, maxLines: 1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: textDark))),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  DateTime _dayFromToday(int offset) {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day + offset);
+  }
+
+  /// Which chip a picked date belongs to: one of the [offsets] shortcuts,
+  /// or the last "Date chunein" chip for any other date.
+  int? _dayIndex(DateTime? picked, List<int> offsets) {
+    if (picked == null) return null;
+    final i = offsets.indexWhere((o) => DateUtils.isSameDay(picked, _dayFromToday(o)));
+    return i >= 0 ? i : offsets.length;
+  }
+
+  Widget _decisionTabs() {
+    Widget tab(String value, Color selectedColor) {
+      final on = _decision == value;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: Material(
+            color: on ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(11),
+              // 30 Dec 2026: owner said "Closed" means the agreement
+              // actually happened, so its date is asked right away.
+              onTap: () => setState(() {
+                _decision = value;
+                _showAgreementFields = value == 'Closed' || _agreementDate != null;
+              }),
+              child: Container(
+                height: 44,
+                alignment: Alignment.center,
+                child: Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: on ? selectedColor : textSecondary)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: const Color(0xFFE9EDF7), borderRadius: BorderRadius.circular(14)),
+      child: Row(children: [tab('Follow-up', brandBlueDark), const SizedBox(width: 4), tab('Closed', successDark)]),
+    );
+  }
+
+  List<Widget> _followupFields() {
+    const offsets = [0, 1, 2];
+    final dayIndex = _dayIndex(_followupDate, offsets);
+    final timeIndex = _followupTime == null ? null : (_quickTimes.contains(_followupTime) ? _quickTimes.indexOf(_followupTime!) : _quickTimes.length);
+    return [
+      const Text('Kab call karna hai?', style: _fieldLabel),
+      const SizedBox(height: 6),
+      ChoiceRow(
+        options: ['Aaj', 'Kal', 'Parso', dayIndex == offsets.length ? DateFormat('d MMM yyyy').format(_followupDate!) : 'Date chunein'],
+        selectedIndex: dayIndex,
+        onSelected: (i) => i == offsets.length ? _pickDate() : setState(() => _followupDate = _dayFromToday(offsets[i])),
+      ),
+      const SizedBox(height: 6),
+      ChoiceRow(
+        options: ['11 AM', '4 PM', '7 PM', timeIndex == _quickTimes.length ? _followupTime!.format(context) : 'Time chunein'],
+        selectedIndex: timeIndex,
+        onSelected: (i) => i == _quickTimes.length ? _pickTime() : setState(() => _followupTime = _quickTimes[i]),
+      ),
+      const SizedBox(height: 4),
+      InkWell(
+        // Folding the section away also clears it, so an agreement can never
+        // be saved from fields that are no longer visible.
+        onTap: () => setState(() {
+          _showAgreementFields = !_showAgreementFields;
+          if (!_showAgreementFields) {
+            _agreementDate = null;
+            _tenureMonths.clear();
+            _customTenure = false;
+          }
+        }),
+        child: SizedBox(
+          height: 44,
+          child: Row(
+            children: [
+              Icon(_showAgreementFields ? Icons.expand_less : Icons.expand_more, size: 20, color: textSecondary),
+              const SizedBox(width: 4),
+              const Expanded(child: Text('Agreement ho gaya hai? (optional)', style: TextStyle(fontSize: 13.5, color: textSecondary, fontWeight: FontWeight.w600))),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _agreementFields() {
+    const offsets = [0, -1];
+    final dayIndex = _dayIndex(_agreementDate, offsets);
+    final tenure = _tenureMonths.text;
+    final quickTenure = _quickTenures.indexOf(tenure);
+    return [
+      const Text('Agreement kis din hua?', style: _fieldLabel),
+      const SizedBox(height: 6),
+      ChoiceRow(
+        options: ['Aaj', 'Kal hua', dayIndex == offsets.length ? DateFormat('d MMM yyyy').format(_agreementDate!) : 'Date chunein'],
+        selectedIndex: dayIndex,
+        onSelected: (i) => i == offsets.length ? _pickAgreementDate() : setState(() => _agreementDate = _dayFromToday(offsets[i])),
+      ),
+      const SizedBox(height: 10),
+      const Text('Kitne mahine ka? (optional)', style: _fieldLabel),
+      const SizedBox(height: 6),
+      ChoiceRow(
+        options: const [..._quickTenures, 'Dusra'],
+        selectedIndex: _customTenure ? _quickTenures.length : (quickTenure >= 0 ? quickTenure : null),
+        onSelected: (i) => setState(() {
+          final custom = i == _quickTenures.length;
+          final again = custom ? _customTenure : (!_customTenure && quickTenure == i);
+          _customTenure = custom && !again;
+          _tenureMonths.text = custom || again ? '' : _quickTenures[i]; // tap again to clear
+        }),
+      ),
+      if (_customTenure) ...[
+        const SizedBox(height: 10),
+        _field('Mahine', _tenureMonths, 'Jaise 24', keyboard: TextInputType.number, formatters: [FilteringTextInputFormatter.digitsOnly]),
+      ],
+    ];
+  }
+
+  Widget _recentRow(Map<String, dynamic> l) {
+    final cust = l['customer'] as Map<String, dynamic>?;
+    final name = cust?['full_name']?.toString().trim() ?? '';
+    final followupDate = DateTime.tryParse(l['followup_date']?.toString() ?? '');
+    final status = l['status']?.toString() ?? '';
+    final when = status == 'Follow-up' && followupDate != null
+        ? [DateFormat('d MMM').format(followupDate), formatFollowupTime(l['followup_time']?.toString())].whereType<String>().join(', ')
+        : null;
+    final sub = [l['location']?.toString(), when == null ? status : 'Follow-up $when'].where((x) => x != null && x.isNotEmpty).join(' · ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name.isEmpty ? 'Unknown' : name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: textDark)),
+                const SizedBox(height: 2),
+                Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFF5B6475))),
+              ],
+            ),
+          ),
+          ContactQuickActions(phone: cust?['mobile']?.toString(), whatsappMessage: cust == null ? null : leadWhatsappMessage(name), style: ContactActionsStyle.icons),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final areaIndex = _areas.indexOf(_location.text.trim());
     return Scaffold(
-      appBar: topBar('Rento'),
+      appBar: plainTopBar('Rento', DateFormat('EEE, d MMM').format(DateTime.now())),
       drawer: const AppDrawer(),
       body: RefreshIndicator(
-        onRefresh: _loadRecent,
+        onRefresh: () => Future.wait([_loadRecent(), _loadCounts()]),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
           children: [
             if (_updateInfo != null) UpdateBanner(info: _updateInfo!, onDismiss: () => setState(() => _updateInfo = null)),
             if (_interestedCount > 0)
@@ -1247,189 +1638,78 @@ class _QuickLeadHomeScreenState extends State<QuickLeadHomeScreen> {
                 count: _interestedCount,
                 onTap: () => Navigator.push(context, instantRoute(const AcquisitionScreen(initialStatusFilter: 'Interested'))),
               ),
-            // 30 Dec 2026: owner asked for the 3 things he actually opens
-            // "bar bar" (again and again) right at the top of Home, and
-            // for everything else (Acquisition/Tasks/Payments/Expenses --
-            // the old Dashboard's stat tiles) to not be on Home at all.
-            // Those screens are still reachable from their own tabs/More;
-            // they're just not cluttering Home anymore.
+            // 30 Dec 2026: the 3 things the owner opens "bar bar" stay right
+            // at the top; everything else is in the menu, not on Home.
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                QuickActionButton(
-                  icon: Icons.event_available_outlined,
-                  label: 'Follow-ups',
-                  color: const Color(0xFF7C3AED),
-                  onTap: () => Navigator.push(context, instantRoute(const LeadsScreen(initialStatusFilter: 'Follow-up'))),
-                ),
-                QuickActionButton(
-                  icon: Icons.hourglass_bottom,
-                  label: 'Expiring',
-                  color: warningAmber,
-                  onTap: () => Navigator.push(context, instantRoute(const AgreementsScreen(initialFilter: 'Expiring Soon'))),
-                ),
-                QuickActionButton(
-                  icon: Icons.calculate_outlined,
-                  label: 'Calculator',
-                  color: const Color(0xFF0D9488),
-                  onTap: () => Navigator.push(context, instantRoute(const FeeCalculatorScreen())),
-                ),
+                _shortcut('${_followupsDue ?? '–'}', 'Follow-ups aaj', Icons.event_available_outlined, brandBlue,
+                    () => Navigator.push(context, instantRoute(const LeadsScreen(initialFollowupToday: true)))),
+                const SizedBox(width: 8),
+                _shortcut('${_expiringCount ?? '–'}', 'Expiring', Icons.hourglass_bottom, const Color(0xFF9A5200),
+                    () => Navigator.push(context, instantRoute(const AgreementsScreen(initialFilter: 'Expiring Soon'))).then((_) => _loadCounts())),
+                const SizedBox(width: 8),
+                _shortcut('₹', 'Calculator', Icons.calculate_outlined, brandBlueDark, () => Navigator.push(context, instantRoute(const FeeCalculatorScreen()))),
               ],
             ),
-            const SizedBox(height: 22),
-            const Text('Naya Lead Save Karein', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 14),
-            TextField(
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Naam', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _mobile,
-              keyboardType: TextInputType.phone,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(labelText: 'Mobile Number', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 10),
-            // 30 Dec 2026: owner asked for a location/area field on the lead
-            // too (he covers several Pune areas -- Narhe, Dhayari, Baner,
-            // Wakad etc.) -- plain free-text, optional, so one tap saving
-            // still works when he skips it.
-            TextField(
-              controller: _location,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(labelText: 'Location / Area (optional)', border: OutlineInputBorder()),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: cardBorder)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Naya lead', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: textDark)),
+                  const SizedBox(height: 12),
+                  _field('Naam', _name, 'Customer ka naam', caps: TextCapitalization.words),
+                  const SizedBox(height: 12),
+                  _field('Mobile number', _mobile, '10 digit number', keyboard: TextInputType.phone, formatters: [FilteringTextInputFormatter.digitsOnly]),
+                  const SizedBox(height: 12),
+                  _field('Area (optional)', _location, 'Likhein ya neeche se chunein', caps: TextCapitalization.words, onChanged: (_) => setState(() {})),
+                  const SizedBox(height: 6),
+                  ChoiceRow(
+                    options: _areas,
+                    selectedIndex: areaIndex < 0 ? null : areaIndex,
+                    onSelected: (i) => setState(() => _location.text = i == areaIndex ? '' : _areas[i]), // tap again to clear
+                  ),
+                  const SizedBox(height: 12),
+                  _decisionTabs(),
+                  const SizedBox(height: 12),
+                  if (_decision == 'Follow-up') ..._followupFields(),
+                  if (_decision == 'Closed' || _showAgreementFields) ..._agreementFields(),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: _saving
+                          ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text('Lead save karein', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: ChoiceChip(
-                    label: const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: Center(child: Text('Follow-up'))),
-                    selected: _decision == 'Follow-up',
-                    selectedColor: brandBlue.withOpacity(0.18),
-                    showCheckmark: false,
-                    onSelected: (_) => setState(() => _decision = 'Follow-up'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: ChoiceChip(
-                    label: const Padding(padding: EdgeInsets.symmetric(vertical: 4), child: Center(child: Text('Closed'))),
-                    selected: _decision == 'Closed',
-                    selectedColor: successGreen.withOpacity(0.18),
-                    showCheckmark: false,
-                    // 30 Dec 2026: owner said "Closed" means the agreement
-                    // actually happened, so the date picker should show up
-                    // the moment Closed is pressed -- not stay hidden behind
-                    // the "Agreement ho gaya hai?" toggle below.
-                    onSelected: (_) => setState(() {
-                      _decision = 'Closed';
-                      _showAgreementFields = true;
-                    }),
-                  ),
-                ),
-              ],
-            ),
-            if (_decision == 'Follow-up') ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.event, size: 16),
-                      label: Text(_followupDate == null ? 'Date chunein' : dfmt.format(_followupDate!)),
-                      onPressed: _pickDate,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.access_time, size: 16),
-                      label: Text(_followupTime == null ? 'Time chunein' : _followupTime!.format(context)),
-                      onPressed: _pickTime,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 14),
-            // 30 Dec 2026: when decision is "Closed" this is no longer an
-            // optional extra -- Closed means the agreement happened, so the
-            // date field below is shown directly and the header reads as a
-            // plain label, not a toggle. For Follow-up it stays the
-            // original tap-to-expand optional section.
-            if (_decision == 'Closed')
-              const Text('Agreement date (jis din close hua)', style: TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w700))
-            else
-              InkWell(
-                onTap: () => setState(() => _showAgreementFields = !_showAgreementFields),
-                child: Row(
-                  children: [
-                    Icon(_showAgreementFields ? Icons.expand_less : Icons.expand_more, size: 20, color: textMuted),
-                    const SizedBox(width: 4),
-                    const Text('Agreement ho gaya hai? (optional)', style: TextStyle(fontSize: 13, color: textMuted, fontWeight: FontWeight.w600)),
-                  ],
-                ),
-              ),
-            if (_showAgreementFields) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.event_available, size: 16),
-                      label: Text(_agreementDate == null ? 'Agreement date' : dfmt.format(_agreementDate!)),
-                      onPressed: _pickAgreementDate,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _tenureMonths,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(labelText: 'Tenure (months)', border: OutlineInputBorder(), isDense: true),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 20),
-            SizedBox(
-              height: 48,
-              child: FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: brandBlue),
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Save Lead'),
-              ),
-            ),
-            const SizedBox(height: 28),
-            const Text('Recent Leads', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            const Text('Recent leads', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: textDark)),
             const SizedBox(height: 8),
             if (_loadingRecent)
               const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Center(child: CircularProgressIndicator()))
             else if (_recent.isEmpty)
-              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('Abhi tak koi lead nahi.', style: TextStyle(color: textMuted)))
+              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('Abhi tak koi lead nahi.', style: TextStyle(color: textSecondary)))
             else
-              ..._recent.map((l) {
-                final cust = l['customer'] as Map<String, dynamic>?;
-                final followupDate = l['followup_date'] != null ? DateTime.tryParse(l['followup_date'].toString()) : null;
-                final timeStr = l['followup_time']?.toString();
-                final whenLine = (l['status'] == 'Follow-up' && followupDate != null)
-                    ? 'Follow-up: ${dfmt.format(followupDate)}${timeStr != null && timeStr.length >= 5 ? ' \u00b7 ${timeStr.substring(0, 5)}' : ''}'
-                    : null;
-                final subtitleParts = [cust?['mobile']?.toString(), whenLine].where((s) => s != null && s.isNotEmpty).cast<String>();
-                return ListRowCard(
-                  leading: InitialAvatar(text: cust?['full_name']?.toString() ?? '?', color: brandBlue),
-                  title: cust?['full_name']?.toString() ?? 'Unknown',
-                  subtitle: subtitleParts.isEmpty ? null : subtitleParts.join(' \u00b7 '),
-                  trailingTop: StatusPill(l['status']?.toString() ?? ''),
-                );
-              }),
+              Container(
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cardBorder)),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _recent.length; i++) ...[
+                      if (i > 0) const Divider(height: 1, indent: 14, endIndent: 14),
+                      _recentRow(_recent[i]),
+                    ],
+                  ],
+                ),
+              ),
           ],
         ),
       ),
@@ -2917,6 +3197,7 @@ class _AcquisitionScreenState extends State<AcquisitionScreen> {
         'status': 'New',
         'remarks': [row['property_description'], row['locality'], row['bhk'], row['price_text']].where((e) => (e?.toString() ?? '').isNotEmpty).join(' · '),
       });
+      leadsRevision.value++;
       await crm.from('acquisition_contacts').update({'acquisition_status': 'Converted', 'converted_customer_id': customerId}).eq('id', row['id']);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Converted — customer + lead created.')));
@@ -3871,59 +4152,121 @@ class LeadsScreen extends StatefulWidget {
   State<LeadsScreen> createState() => _LeadsScreenState();
 }
 
+/// Message pre-filled when WhatsApp/SMS is opened for a lead.
+String leadWhatsappMessage(String name) =>
+    'Namaste $name ji, Doorstep Rent Agreement Service se greetings!\n\nHum Pune mein ghar baithe hi Rent Agreement bana dete hain — fast, 100% legal aur hassle-free.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329';
+
+const _leadTabs = ['Aaj', 'Follow-up', 'New', 'Sab'];
+
 class _LeadsScreenState extends State<LeadsScreen> {
   List<Map<String, dynamic>> _rows = [];
   bool _loading = true;
   String _query = '';
-  String _statusFilter = 'All';
+  String _tab = 'Aaj';
+  /// Set from the filter button for the statuses that have no tab of their
+  /// own; while set, no tab is highlighted.
+  String? _statusFilter;
   bool _submitting = false;
-  bool _followupTodayOnly = false;
+  final _search = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialStatusFilter != null) _statusFilter = widget.initialStatusFilter!;
-    _followupTodayOnly = widget.initialFollowupToday;
+    final initial = widget.initialStatusFilter;
+    if (initial != null && !widget.initialFollowupToday) _applyStatus(initial);
+    leadsRevision.addListener(_load);
     _load();
   }
 
-  List<Map<String, dynamic>> get _visible {
-    if (_followupTodayOnly) {
-      final now = DateTime.now();
-      return _rows.where((l) => isSameDayAs(l['followup_date']?.toString(), now)).toList();
+  @override
+  void dispose() {
+    leadsRevision.removeListener(_load);
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _applyStatus(String status) {
+    if (_leadTabs.contains(status)) {
+      _tab = status;
+      _statusFilter = null;
+    } else {
+      _statusFilter = status;
     }
+  }
+
+  FollowupBucket _bucketOf(Map<String, dynamic> l) =>
+      followupBucket(status: l['status']?.toString(), followupDate: l['followup_date']?.toString(), now: DateTime.now());
+
+  bool _inTab(Map<String, dynamic> l, String tab) => switch (tab) {
+        'Aaj' => const [FollowupBucket.late, FollowupBucket.today].contains(_bucketOf(l)),
+        'Sab' => true,
+        _ => l['status'] == tab,
+      };
+
+  /// A search looks through every lead, whichever tab is open, so a name or
+  /// number is never "not found" only because it is on another tab.
+  List<Map<String, dynamic>> get _visible {
+    final query = _query.trim();
+    if (query.isEmpty) {
+      return _rows.where((l) => _statusFilter != null ? l['status'] == _statusFilter : _inTab(l, _tab)).toList();
+    }
+    final mobileQ = normalizedPhoneSearchTerm(query);
     return _rows.where((l) {
-      if (_statusFilter != 'All' && (l['status']?.toString() ?? '') != _statusFilter) return false;
-      if (_query.isEmpty) return true;
-      final q = _query.toLowerCase();
-      final mobileQ = normalizedPhoneSearchTerm(_query);
       // A lead's own phone lives on its linked customer (joined in as
-      // `customer` below), not on the lead row itself — searching only
-      // source/remarks/lead_type meant typing a number here never found a
-      // lead at all, even when that number's customer was linked to one.
+      // `customer` below), not on the lead row itself.
       final customer = l['customer'] as Map<String, dynamic>?;
-      return (l['source'] ?? '').toString().toLowerCase().contains(q) ||
-          (l['remarks'] ?? '').toString().toLowerCase().contains(q) ||
-          (l['lead_type'] ?? '').toString().toLowerCase().contains(q) ||
-          (customer?['full_name'] ?? '').toString().toLowerCase().contains(q) ||
+      return matchesSearch(query, [
+            customer?['full_name']?.toString(),
+            l['location']?.toString(),
+            l['source']?.toString(),
+            l['remarks']?.toString(),
+            l['lead_type']?.toString(),
+          ]) ||
           (customer?['mobile_digits'] ?? '').toString().contains(mobileQ);
     }).toList();
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
     try {
       // Embeds the linked customer's name/mobile (read-only join, no schema
-      // change) so the WhatsApp button has a number to use when a lead is
-      // linked to a customer record.
-      final data = await crm.from('leads').select('*, customer:customer_id(full_name, mobile, mobile_digits)').order('created_at', ascending: false).limit(300);
+      // change) so the Call/WhatsApp buttons have a number to use. Pending
+      // follow-ups are fetched separately from the newest 300 leads, so an
+      // older lead whose call is due today is never missing from "Aaj".
+      const columns = '*, customer:customer_id(full_name, mobile, mobile_digits)';
+      final results = await Future.wait([
+        crm.from('leads').select(columns).order('created_at', ascending: false).limit(300),
+        crm.from('leads').select(columns).eq('status', 'Follow-up').order('followup_date', ascending: true).limit(500),
+      ]);
+      if (!mounted) return;
+      final byId = <dynamic, Map<String, dynamic>>{
+        for (final r in results) for (final l in r) l['id']: l,
+      };
       setState(() {
-        _rows = List<Map<String, dynamic>>.from(data);
+        _rows = byId.values.toList();
         _loading = false;
       });
     } catch (e) {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _pickStatusFilter() async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: leadStatuses
+              .map((s) => ListTile(
+                    title: Text(s),
+                    trailing: s == (_statusFilter ?? _tab) ? const Icon(Icons.check, color: brandBlue) : null,
+                    onTap: () => Navigator.pop(ctx, s),
+                  ))
+              .toList(),
+        ),
+      ),
+    );
+    if (chosen != null && mounted) setState(() => _applyStatus(chosen));
   }
 
   // 30 Dec 2026: simplified per owner's "ye bahot confusing lagta hai" feedback.
@@ -4017,7 +4360,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
         } else {
           await crm.from('leads').update(payload).eq('id', existing['id']);
         }
-        _load();
+        leadsRevision.value++;
       } catch (e) {
         if (mounted) _showError(context, e);
       } finally {
@@ -4030,7 +4373,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
     if (!await confirmDelete(context, 'lead')) return;
     try {
       await crm.from('leads').delete().eq('id', l['id']);
-      _load();
+      leadsRevision.value++;
     } catch (e) {
       if (mounted) _showError(context, e);
     }
@@ -4085,100 +4428,236 @@ class _LeadsScreenState extends State<LeadsScreen> {
       }
       try {
         await crm.from('leads').update(payload).eq('id', lead['id']);
-        _load();
+        leadsRevision.value++;
       } catch (e) {
         if (mounted) _showError(context, e);
       }
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final visible = _visible;
-    return Scaffold(
-      appBar: topBar('Leads'),
-      drawer: const AppDrawer(),
-      floatingActionButton: FloatingActionButton(backgroundColor: brandBlue, onPressed: () => _leadSheet(), child: const Icon(Icons.add, color: Colors.white)),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: Column(
-                children: [
-                  AppSearchField(hint: 'Search source or remarks', onChanged: (v) => setState(() => _query = v)),
-                  if (_followupTodayOnly)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(color: brandBlue.withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.filter_alt, size: 16, color: brandBlue),
-                            const SizedBox(width: 6),
-                            const Expanded(child: Text('Showing: Follow-ups Today', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: brandBlue))),
-                            GestureDetector(onTap: () => setState(() => _followupTodayOnly = false), child: const Text('Clear', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: brandBlue))),
-                          ],
+  Widget _tabBar() {
+    return Row(
+      children: _leadTabs.map((t) {
+        final on = _statusFilter == null && _query.trim().isEmpty && _tab == t;
+        return Expanded(
+          flex: 6 + t.length,
+          child: Semantics(
+            button: true,
+            selected: on,
+            child: InkWell(
+              onTap: () => setState(() {
+                _tab = t;
+                _statusFilter = null;
+                _search.clear();
+                _query = '';
+              }),
+              child: Container(
+                height: 46,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(width: 3, color: on ? brandBlue : Colors.transparent))),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('$t ${_rows.where((l) => _inTab(l, t)).length}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: on ? brandBlueDark : textSecondary)),
+                ),
+              ),
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _leadCard(Map<String, dynamic> l) {
+    final customer = l['customer'] as Map<String, dynamic>?;
+    String? text(dynamic v) {
+      final t = v?.toString().trim() ?? '';
+      return t.isEmpty ? null : t;
+    }
+
+    final name = text(customer?['full_name']);
+    final type = text(l['lead_type']);
+    final mobile = text(customer?['mobile']);
+    final title = name ?? (type == null ? 'Lead' : type[0].toUpperCase() + type.substring(1));
+    final meta = [text(l['location']), mobile].whereType<String>().join(' · ');
+    final bucket = _bucketOf(l);
+    final date = DateTime.tryParse(l['followup_date']?.toString() ?? '');
+    final time = formatFollowupTime(l['followup_time']?.toString());
+    final when = bucket == FollowupBucket.none
+        ? null
+        : [if (bucket != FollowupBucket.today) DateFormat('d MMM').format(date!), if (time != null) time].join(', ');
+    final note = [text(when), text(l['remarks']), text(l['source'])].whereType<String>().join(' · ');
+    final status = l['status']?.toString() ?? '';
+    final (Color pillBg, Color pillFg) = switch (status) {
+      'Follow-up' => (const Color(0xFFFFF0DB), const Color(0xFF854600)),
+      'New' || 'Contacted' => (brandBlueTint, brandBlueDark),
+      'Interested' || 'Booking Confirmed' || 'Converted' => (successTint, successDark),
+      'Not Interested' || 'Not Reachable' => (const Color(0xFFFDE8E6), const Color(0xFFB42318)),
+      _ => (const Color(0xFFEEF1F8), textSecondary),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Material(
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: cardBorder)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _leadSheet(existing: l),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: textDark))),
+                    const SizedBox(width: 6),
+                    Material(
+                      color: pillBg,
+                      borderRadius: BorderRadius.circular(16),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => _changeStatus(l),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(11, 7, 7, 7),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(status, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pillFg)),
+                              Icon(Icons.expand_more, size: 16, color: pillFg),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  const SizedBox(height: 8),
-                  StatusFilterDropdown(
-                    options: const ['All', ...leadStatuses],
-                    selected: _followupTodayOnly ? '' : _statusFilter,
-                    onSelected: (v) => setState(() {
-                      _statusFilter = v;
-                      _followupTodayOnly = false;
-                    }),
+                    Transform.translate(offset: const Offset(12, 0), child: RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l))),
+                  ],
+                ),
+                if (meta.isNotEmpty) Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, color: textSecondary)),
+                if (note.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(note, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: textDark)),
+                ],
+                const SizedBox(height: 10),
+                ContactQuickActions(phone: mobile, whatsappMessage: customer == null ? null : leadWhatsappMessage(name ?? ''), style: ContactActionsStyle.prominent),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Late follow-ups first, then today's, then upcoming ones (each in
+  /// calling order), then everything else newest first.
+  List<Widget> _groupedCards(List<Map<String, dynamic>> visible) {
+    const titles = {
+      FollowupBucket.late: 'Late ho gaye',
+      FollowupBucket.today: 'Aaj',
+      FollowupBucket.upcoming: 'Aage ke follow-up',
+      FollowupBucket.none: 'Baaki leads',
+    };
+    final out = <Widget>[];
+    for (final bucket in FollowupBucket.values) {
+      final items = visible.where((l) => _bucketOf(l) == bucket).toList();
+      if (items.isEmpty) continue;
+      if (bucket == FollowupBucket.none) {
+        items.sort((a, b) => (b['created_at']?.toString() ?? '').compareTo(a['created_at']?.toString() ?? ''));
+      } else {
+        items.sort((a, b) => followupSortKey(a).compareTo(followupSortKey(b)));
+      }
+      // A lone "Baaki leads" heading would say nothing on e.g. the New tab.
+      if (items.length < visible.length || bucket != FollowupBucket.none) {
+        out.add(Padding(
+          padding: EdgeInsets.fromLTRB(16, out.isEmpty ? 0 : 10, 16, 8),
+          child: Text('${titles[bucket]} (${items.length})',
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: bucket == FollowupBucket.late ? const Color(0xFFB42318) : textDark)),
+        ));
+      }
+      out.addAll(items.map(_leadCard));
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    final cards = _groupedCards(visible);
+    final emptyText = _query.trim().isNotEmpty
+        ? 'Koi lead nahi mila.'
+        : (_statusFilter == null && _tab == 'Aaj' ? 'Aaj koi follow-up baaki nahi hai.\nBaaki leads "Sab" mein hain.' : 'Yahan abhi koi lead nahi hai.');
+    return Scaffold(
+      appBar: plainTopBar('Leads', _loading ? '' : [if (_statusFilter != null) _statusFilter!, '${visible.length} leads'].join(' · ')),
+      // Opened from Home's shortcut this is a pushed screen: show the back
+      // arrow there, and the menu only when it is the bottom-bar tab.
+      drawer: Navigator.canPop(context) ? null : const AppDrawer(),
+      floatingActionButton: FloatingActionButton.extended(
+        heroTag: null,
+        backgroundColor: brandBlueDark,
+        foregroundColor: Colors.white,
+        onPressed: () => _leadSheet(),
+        icon: const Icon(Icons.add),
+        label: const Text('Naya lead', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                Container(
+                  decoration: const BoxDecoration(color: Colors.white, border: Border(bottom: BorderSide(color: cardBorder))),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _search,
+                              onChanged: (v) => setState(() => _query = v),
+                              textInputAction: TextInputAction.search,
+                              decoration: InputDecoration(
+                                hintText: 'Naam, mobile ya area',
+                                hintStyle: const TextStyle(color: Color(0xFF5B6475), fontSize: 16),
+                                prefixIcon: const Icon(Icons.search, color: Color(0xFF5B6475), size: 22),
+                                fillColor: bgLight,
+                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: fieldBorder)),
+                                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'Status se filter karein',
+                            onPressed: _pickStatusFilter,
+                            icon: const Icon(Icons.filter_list, size: 22),
+                            style: IconButton.styleFrom(
+                              fixedSize: const Size(48, 48),
+                              foregroundColor: _statusFilter != null ? brandBlueDark : textDark,
+                              backgroundColor: _statusFilter != null ? brandBlueTint : Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: _statusFilter != null ? brandBlue : fieldBorder)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      _tabBar(),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: visible.isEmpty
-                        ? const _EmptyState(icon: Icons.call_outlined, text: 'No leads match. Tap + to add one.')
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: _load,
+                    child: cards.isEmpty
+                        ? _EmptyState(icon: Icons.call_outlined, text: emptyText)
                         : ListView.builder(
-                            padding: const EdgeInsets.only(top: 4, bottom: 90),
-                            itemCount: visible.length,
-                            itemBuilder: (context, i) {
-                              final l = visible[i];
-                              final typeLabel = (l['lead_type']?.toString() ?? '').isEmpty ? '' : l['lead_type'].toString()[0].toUpperCase() + l['lead_type'].toString().substring(1);
-                              final linkedCustomer = l['customer'] as Map<String, dynamic>?;
-                              // 30 Dec 2026: lead the row with the customer's actual name
-                              // (what the owner looks for) instead of "Tenant · No source",
-                              // which read as jargon with no way to tell leads apart.
-                              final customerName = linkedCustomer?['full_name']?.toString();
-                              final title = (customerName != null && customerName.trim().isNotEmpty)
-                                  ? customerName
-                                  : (typeLabel.isEmpty ? 'Lead' : typeLabel);
-                              // Show WHEN this lead needs a follow-up right in the list row —
-                              // so the owner can see "konse lead ka kab follow-up lena hai"
-                              // without opening each one.
-                              final followupDate = l['followup_date'] != null ? DateTime.tryParse(l['followup_date'].toString()) : null;
-                              final followupTimeStr = l['followup_time']?.toString();
-                              final followupLine = (l['status'] == 'Follow-up' && followupDate != null)
-                                  ? 'Follow-up: ${dfmt.format(followupDate)}${followupTimeStr != null && followupTimeStr.length >= 5 ? ' \u00b7 ${followupTimeStr.substring(0, 5)}' : ''}'
-                                  : null;
-                              final mobileLine = linkedCustomer?['mobile']?.toString();
-                              final sourceLine = (customerName != null && customerName.trim().isNotEmpty) ? l['source']?.toString() : null;
-                              final remarksLine = l['remarks']?.toString();
-                              final locationLine = l['location']?.toString();
-                              final subtitleLine = [mobileLine, followupLine, sourceLine, locationLine, remarksLine].where((s) => s != null && s.isNotEmpty).join(' · ');
-                              return ListRowCard(
-                                leading: InitialAvatar(text: title, color: brandBlue),
-                                title: title,
-                                subtitle: subtitleLine.isEmpty ? null : subtitleLine,
-                                onTap: () => _leadSheet(existing: l),
-                                trailingTop: GestureDetector(onTap: () => _changeStatus(l), child: StatusPill(l['status']?.toString() ?? '')),
-                                trailingBottom: RecordMenu(onEdit: () => _leadSheet(existing: l), onDelete: () => _deleteLead(l)),
-                                footer: ContactQuickActions(
-                                  phone: linkedCustomer?['mobile']?.toString(),
-                                  whatsappMessage: linkedCustomer == null ? null : 'Namaste ${linkedCustomer['full_name'] ?? ''} ji, Doorstep Rent Agreement Service se greetings!\n\nHum Pune mein ghar baithe hi Rent Agreement bana dete hain — fast, 100% legal aur hassle-free.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329',
-                                ),
-                              );
-                            },
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.only(top: 14, bottom: 90),
+                            itemCount: cards.length,
+                            itemBuilder: (context, i) => cards[i],
                           ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
     );
   }

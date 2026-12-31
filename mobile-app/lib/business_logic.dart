@@ -192,6 +192,39 @@ bool isSameDayAs(String? isoDate, DateTime now) {
   return isoDate.startsWith(todayStr);
 }
 
+/// Where a lead belongs on the Leads screen's follow-up list.
+enum FollowupBucket { late, today, upcoming, none }
+
+/// Buckets a lead by its follow-up DATE relative to [now]. Only leads still
+/// in "Follow-up" status count: one that was since closed/converted keeps
+/// its old followup_date, but nobody has to call it any more. A follow-up
+/// from earlier today stays in "today" (it only becomes late tomorrow).
+FollowupBucket followupBucket({required String? status, required String? followupDate, required DateTime now}) {
+  if (status != 'Follow-up') return FollowupBucket.none;
+  final d = DateTime.tryParse(followupDate ?? '');
+  if (d == null) return FollowupBucket.none;
+  final day = DateTime(d.year, d.month, d.day);
+  final today = DateTime(now.year, now.month, now.day);
+  if (day.isBefore(today)) return FollowupBucket.late;
+  return day == today ? FollowupBucket.today : FollowupBucket.upcoming;
+}
+
+/// Sort key so follow-ups list in the order they need calling. A missing
+/// time sorts first within its day.
+String followupSortKey(Map<String, dynamic> lead) =>
+    '${lead['followup_date'] ?? ''} ${lead['followup_time'] ?? ''}';
+
+/// "16:00:00" (as stored in leads.followup_time) -> "4:00 PM"; null when
+/// missing or malformed.
+String? formatFollowupTime(String? hhmmss) {
+  final parts = (hhmmss ?? '').split(':');
+  if (parts.length < 2) return null;
+  final h = int.tryParse(parts[0]);
+  final m = int.tryParse(parts[1]);
+  if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return '${h % 12 == 0 ? 12 : h % 12}:${m.toString().padLeft(2, '0')} ${h < 12 ? 'AM' : 'PM'}';
+}
+
 /// Trims [raw] and returns it, or null if it's missing/blank. Small helper
 /// so every field-presence check below reads the same way.
 String? _presentOrNull(dynamic raw) {
