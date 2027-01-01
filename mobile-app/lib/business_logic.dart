@@ -327,7 +327,18 @@ String defaultAcquisitionTemplate(OutreachLanguage lang) {
 /// screen (1 Jan 2027, New Year). The owner can edit it in WhatsApp
 /// Settings. Deliberately has no customer name (owner's request): many
 /// imported customers are stored as "Unknown (token import ...)".
-const String defaultCampaignBannerTemplate = 'Namaste ji! 🎉\n\n'
+const String defaultCampaignBannerTemplate = 'Hello! 🎉\n\n'
+    'Wishing you and your family a very Happy New Year 2027!\n\n'
+    'Need a new Rent Agreement or a renewal this year? Just send us a message. '
+    'We come to your home anywhere in Pune and get your agreement done.\n\n'
+    'Doorstep Rent Agreement Service, Pune\n'
+    '📞 93562 21329\n'
+    '🌐 doorsteprentagreement.online';
+
+/// The Hinglish default shipped in v0.4.0. "Save templates" stores every
+/// box, so this text may sit in settings without the owner having edited
+/// it; it counts as "not customized" so the English default reaches everyone.
+const String _v040CampaignBannerTemplate = 'Namaste ji! 🎉\n\n'
     'Aapko aur aapke parivaar ko naye saal 2027 ki hardik shubhkamnayein!\n\n'
     'Naye saal mein Rent Agreement naya banwana ho ya renew karwana ho, to bas ek message kijiye. '
     'Pune mein hum aapke ghar aakar agreement bana dete hain.\n\n'
@@ -336,9 +347,11 @@ const String defaultCampaignBannerTemplate = 'Namaste ji! 🎉\n\n'
     '🌐 doorsteprentagreement.online';
 
 /// The caption to send: [customTemplate] is the owner's saved wording;
-/// blank or null uses [defaultCampaignBannerTemplate].
-String campaignBannerMessage([String? customTemplate]) =>
-    (customTemplate != null && customTemplate.trim().isNotEmpty) ? customTemplate : defaultCampaignBannerTemplate;
+/// blank, null or the old v0.4.0 default uses [defaultCampaignBannerTemplate].
+String campaignBannerMessage([String? customTemplate]) {
+  final saved = customTemplate?.trim() ?? '';
+  return saved.isEmpty || saved == _v040CampaignBannerTemplate ? defaultCampaignBannerTemplate : customTemplate!;
+}
 
 /// Short, yes/no first-touch WhatsApp message for a scraped owner lead (an
 /// `acquisition_contacts` row), personalized with this one property's own

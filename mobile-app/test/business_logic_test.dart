@@ -458,13 +458,22 @@ void main() {
 
   group('campaignBannerMessage', () {
     test('default wording carries no name or placeholder', () {
-      expect(campaignBannerMessage(), startsWith('Namaste ji! '));
+      expect(campaignBannerMessage(), startsWith('Hello! '));
       expect(campaignBannerMessage(), isNot(contains('{')));
     });
 
     test('uses the saved wording, and the default when it is blank', () {
       expect(campaignBannerMessage('Happy New Year!'), 'Happy New Year!');
       expect(campaignBannerMessage(' '), defaultCampaignBannerTemplate);
+    });
+
+    test('a saved copy of the old Hinglish default becomes the English one', () {
+      const old = 'Namaste ji! 🎉\n\n'
+          'Aapko aur aapke parivaar ko naye saal 2027 ki hardik shubhkamnayein!\n\n'
+          'Naye saal mein Rent Agreement naya banwana ho ya renew karwana ho, to bas ek message kijiye. '
+          'Pune mein hum aapke ghar aakar agreement bana dete hain.\n\n'
+          'Doorstep Rent Agreement Service, Pune\n📞 93562 21329\n🌐 doorsteprentagreement.online';
+      expect(campaignBannerMessage(old), defaultCampaignBannerTemplate);
     });
   });
 
