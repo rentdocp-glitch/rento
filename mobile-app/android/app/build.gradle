@@ -47,8 +47,8 @@ android {
         // existing install can't be updated without uninstalling first.
         // So versionCode keeps climbing as before (900052, 900053, ...)
         // and only the visible versionName resets: 0.1.0, 0.2.0, 0.3.0 ...
-        versionCode = 900053
-        versionName = "0.2.0"
+        versionCode = 900054
+        versionName = "0.3.0"
     }
 
     signingConfigs {
