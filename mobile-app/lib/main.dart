@@ -2374,6 +2374,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Map<String, dynamic>? _foundElsewhereAcquisition;
   bool _autoOpenHandled = false;
 
+  /// Owner's edited caption for the campaign banner; null = built-in one.
+  String? _bannerTemplate;
+
   @override
   void initState() {
     super.initState();
@@ -2397,7 +2400,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
     setState(() => _loading = true);
     try {
       final data = await crm.from('customers').select().order('created_at', ascending: false).limit(300);
+      final bannerTemplate = await getCampaignBannerTemplate(crm);
+      if (!mounted) return;
       setState(() {
+        _bannerTemplate = bannerTemplate;
         _rows = List<Map<String, dynamic>>.from(data);
         _loading = false;
       });
@@ -2604,13 +2610,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                 trailingBottom: RecordMenu(onEdit: () => _customerSheet(existing: c), onDelete: () => _deleteCustomer(c)),
                                 footer: ContactQuickActions(
                                   phone: c['mobile']?.toString(),
-                                  whatsappMessage: 'Namaste ${c['full_name'] ?? ''} ji, Doorstep Rent Agreement Service se greetings!\n\nHum Pune mein ghar baithe hi Rent Agreement bana dete hain — fast, 100% legal aur hassle-free.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329',
+                                  whatsappMessage: 'Namaste ji, Doorstep Rent Agreement Service se greetings!\n\nHum Pune mein ghar baithe hi Rent Agreement bana dete hain — fast, 100% legal aur hassle-free.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329',
                                   // 30 Dec 2026 New Year campaign — owner asked for a
                                   // JustDial-style banner+caption send (see
                                   // shareImageDirectToWhatsAppContact). Remove or replace
                                   // this once the campaign is over.
-                                  campaignBannerCaption:
-                                      'Namaste ${c['full_name'] ?? ''} ji! 🎉\n\nNaye saal mein agar aapko apna Rent Agreement renew ya naya banwana ho, to Doorstep Rent Agreement Service hai na — ghar baithe, fast aur 100% legal.\n\nWebsite: doorsteprentagreement.online\nContact: 93562 21329',
+                                  campaignBannerCaption: campaignBannerMessage(_bannerTemplate),
                                 ),
                               );
                             },
@@ -7912,6 +7917,7 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
   final _mrTemplateCtrl = TextEditingController();
   final _hiTemplateCtrl = TextEditingController();
   final _enTemplateCtrl = TextEditingController();
+  final _bannerTemplateCtrl = TextEditingController();
   bool _savingTemplates = false;
 
   @override
@@ -7926,18 +7932,21 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
     _mrTemplateCtrl.dispose();
     _hiTemplateCtrl.dispose();
     _enTemplateCtrl.dispose();
+    _bannerTemplateCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     final number = await getBusinessWhatsAppNumber(crm);
     final templates = await getAcquisitionTemplates(crm);
+    final bannerTemplate = await getCampaignBannerTemplate(crm);
     if (!mounted) return;
     setState(() {
       _numberCtrl.text = number;
       _mrTemplateCtrl.text = _presentOrDefault(templates['mr'], OutreachLanguage.marathi);
       _hiTemplateCtrl.text = _presentOrDefault(templates['hi'], OutreachLanguage.hindi);
       _enTemplateCtrl.text = _presentOrDefault(templates['en'], OutreachLanguage.english);
+      _bannerTemplateCtrl.text = campaignBannerMessage(bannerTemplate);
       _loading = false;
     });
   }
@@ -7965,7 +7974,7 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
   }
 
   Future<void> _saveTemplates() async {
-    for (final ctrl in [_mrTemplateCtrl, _hiTemplateCtrl, _enTemplateCtrl]) {
+    for (final ctrl in [_bannerTemplateCtrl, _mrTemplateCtrl, _hiTemplateCtrl, _enTemplateCtrl]) {
       if (ctrl.text.trim().isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Template can\'t be empty — use Reset if unsure')));
         return;
@@ -7978,6 +7987,7 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
         'hi': _hiTemplateCtrl.text,
         'en': _enTemplateCtrl.text,
       });
+      await setCampaignBannerTemplate(crm, _bannerTemplateCtrl.text);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Templates saved — used from your very next message')));
       }
@@ -7988,11 +7998,11 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
     }
   }
 
-  void _resetTemplate(TextEditingController ctrl, OutreachLanguage lang) {
-    setState(() => ctrl.text = defaultAcquisitionTemplate(lang));
+  void _resetTemplate(TextEditingController ctrl, String defaultText) {
+    setState(() => ctrl.text = defaultText);
   }
 
-  Widget _templateEditor(String label, TextEditingController ctrl, OutreachLanguage lang) {
+  Widget _templateEditor(String label, TextEditingController ctrl, String defaultText) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -8003,7 +8013,7 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
             children: [
               Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: textDark)),
               TextButton(
-                onPressed: () => _resetTemplate(ctrl, lang),
+                onPressed: () => _resetTemplate(ctrl, defaultText),
                 style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 0), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                 child: const Text('Reset to default', style: TextStyle(fontSize: 12)),
               ),
@@ -8051,6 +8061,24 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
                 const SizedBox(height: 28),
                 const Divider(),
                 const SizedBox(height: 12),
+                const Text('New Year banner template', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: textDark)),
+                const SizedBox(height: 4),
+                const Text(
+                  'Sent from Customers with "Send New Year Banner on WhatsApp". '
+                  'Every customer gets exactly this text, without their name.',
+                  style: TextStyle(fontSize: 12, color: textMuted, height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.asset('assets/images/campaign_banner_new_year.png', height: 260),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _templateEditor('Message with banner', _bannerTemplateCtrl, defaultCampaignBannerTemplate),
+                const Divider(),
+                const SizedBox(height: 12),
                 const Text('Acquisition first-touch templates', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: textDark)),
                 const SizedBox(height: 4),
                 const Text(
@@ -8060,9 +8088,9 @@ class _WhatsAppSettingsScreenState extends State<WhatsAppSettingsScreen> {
                   style: TextStyle(fontSize: 12, color: textMuted, height: 1.35),
                 ),
                 const SizedBox(height: 14),
-                _templateEditor('Marathi', _mrTemplateCtrl, OutreachLanguage.marathi),
-                _templateEditor('Hindi', _hiTemplateCtrl, OutreachLanguage.hindi),
-                _templateEditor('English', _enTemplateCtrl, OutreachLanguage.english),
+                _templateEditor('Marathi', _mrTemplateCtrl, defaultAcquisitionTemplate(OutreachLanguage.marathi)),
+                _templateEditor('Hindi', _hiTemplateCtrl, defaultAcquisitionTemplate(OutreachLanguage.hindi)),
+                _templateEditor('English', _enTemplateCtrl, defaultAcquisitionTemplate(OutreachLanguage.english)),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,

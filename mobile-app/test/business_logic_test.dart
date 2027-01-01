@@ -456,6 +456,18 @@ void main() {
     });
   });
 
+  group('campaignBannerMessage', () {
+    test('default wording carries no name or placeholder', () {
+      expect(campaignBannerMessage(), startsWith('Namaste ji! '));
+      expect(campaignBannerMessage(), isNot(contains('{')));
+    });
+
+    test('uses the saved wording, and the default when it is blank', () {
+      expect(campaignBannerMessage('Happy New Year!'), 'Happy New Year!');
+      expect(campaignBannerMessage(' '), defaultCampaignBannerTemplate);
+    });
+  });
+
   group('OutreachLanguage', () {
     test('fromCode maps known codes and falls back to Marathi for anything else', () {
       expect(OutreachLanguage.fromCode('hi'), OutreachLanguage.hindi);

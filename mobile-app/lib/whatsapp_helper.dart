@@ -145,6 +145,32 @@ Future<void> setAcquisitionTemplates(SupabaseQuerySchema crm, Map<String, String
   }, onConflict: 'setting_key');
 }
 
+/// Key for the owner's edited campaign banner caption, same
+/// `rent_crm.settings` table. Missing means the built-in
+/// `defaultCampaignBannerTemplate` is used.
+const String kCampaignBannerTemplateSettingKey = 'campaign_banner_template';
+
+/// Reads the saved campaign banner caption, or null (never throws) if it
+/// was never edited or the read fails.
+Future<String?> getCampaignBannerTemplate(SupabaseQuerySchema crm) async {
+  try {
+    final row = await crm.from('settings').select('setting_value').eq('setting_key', kCampaignBannerTemplateSettingKey).maybeSingle();
+    final value = row?['setting_value'];
+    if (value is Map && value['text'] is String) return value['text'] as String;
+  } catch (_) {
+    // Table not reachable — fall back to the default caption.
+  }
+  return null;
+}
+
+Future<void> setCampaignBannerTemplate(SupabaseQuerySchema crm, String text) async {
+  await crm.from('settings').upsert({
+    'setting_key': kCampaignBannerTemplateSettingKey,
+    'setting_value': {'text': text},
+    'updated_at': DateTime.now().toIso8601String(),
+  }, onConflict: 'setting_key');
+}
+
 /// Android package name for the WhatsApp Business app.
 const String whatsappBusinessPackage = 'com.whatsapp.w4b';
 

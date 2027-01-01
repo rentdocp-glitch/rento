@@ -323,6 +323,23 @@ String defaultAcquisitionTemplate(OutreachLanguage lang) {
   }
 }
 
+/// Built-in caption sent with the campaign banner from the Customers
+/// screen (1 Jan 2027, New Year). The owner can edit it in WhatsApp
+/// Settings. Deliberately has no customer name (owner's request): many
+/// imported customers are stored as "Unknown (token import ...)".
+const String defaultCampaignBannerTemplate = 'Namaste ji! 🎉\n\n'
+    'Aapko aur aapke parivaar ko naye saal 2027 ki hardik shubhkamnayein!\n\n'
+    'Naye saal mein Rent Agreement naya banwana ho ya renew karwana ho, to bas ek message kijiye. '
+    'Pune mein hum aapke ghar aakar agreement bana dete hain.\n\n'
+    'Doorstep Rent Agreement Service, Pune\n'
+    '📞 93562 21329\n'
+    '🌐 doorsteprentagreement.online';
+
+/// The caption to send: [customTemplate] is the owner's saved wording;
+/// blank or null uses [defaultCampaignBannerTemplate].
+String campaignBannerMessage([String? customTemplate]) =>
+    (customTemplate != null && customTemplate.trim().isNotEmpty) ? customTemplate : defaultCampaignBannerTemplate;
+
 /// Short, yes/no first-touch WhatsApp message for a scraped owner lead (an
 /// `acquisition_contacts` row), personalized with this one property's own
 /// verified details — never another row's. [lang] picks the wording;
